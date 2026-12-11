@@ -1364,9 +1364,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var explicitSessionRequest: String? = null
 
-    /** Оверлей уже запросил изолированную сессию ассистента. */
-    @Volatile
-
     init {
         ToolDispatcher.defaultWorkingDir = _settings.value.defaultWorkingDir
         voiceManager.setTtsParameters(_settings.value.ttsSpeed, _settings.value.ttsPitch, _settings.value.ttsVoiceName)
@@ -1478,6 +1475,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val emptySession = repository.getRecentEmptySession()
                 val session = emptySession ?: repository.createSession()
                 loadSession(session.id)
+            }
+        }
+    }
+
+    fun deleteSession(sessionId: String) {
+        if (_isRunning.value && _currentSessionId.value == sessionId) return
+        viewModelScope.launch {
+            sessionSwitchLock.withLock {
+                if (_isRunning.value && _currentSessionId.value == sessionId) return@withLock
+                repository.deleteSession(sessionId)
+                if (_currentSessionId.value == sessionId) {
+                    val remaining = repository.observeSessions().first()
+                    val next = remaining.firstOrNull() ?: repository.createSession()
+                    loadSession(next.id)
+                }
             }
         }
     }
