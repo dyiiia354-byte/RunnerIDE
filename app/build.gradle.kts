@@ -80,14 +80,14 @@ val hasSigningConfig = keystorePath.isNotBlank() &&
         File(keystorePath).exists()
 
 android {
-    namespace = "com.runner.app"
+    namespace = "com.runner.ide"
     // 35 (Android 15). AGP 8.13.2 поддерживает и 36, но поднимать сразу два
     // уровня рискованно: у каждого свои изменения поведения, а проверить
     // на устройстве сразу два не получится.
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.runner.app"
+        applicationId = "com.runner.ide"
         minSdk = 26
         targetSdk = 35
         // Номера версий приходят из CI, чтобы каждый релиз был новее предыдущего.
@@ -209,13 +209,13 @@ gradle.taskGraph.whenReady {
     }
 }
 
-// Базовое имя архивов: Runner-*.apk / Runner-*.aab.
+// Базовое имя архивов: RunnerIDE-*.apk / RunnerIDE-*.aab.
 // Полное имя с версией задаётся ниже через applicationVariants.
 base {
-    archivesName.set("Runner")
+    archivesName.set("RunnerIDE")
 }
 
-// Переименование APK в Runner-<versionName>-<buildType>.apk.
+// Переименование APK в RunnerIDE-<versionName>-<buildType>.apk.
 //
 // Почему legacy-путь, хотя он и устарел. Публичной замены в androidComponents
 // нет: у BuiltArtifact в gradle-api есть только геттер getOutputFile(), а у
@@ -234,7 +234,7 @@ android.applicationVariants.all {
     val variantVersion = versionName ?: "1.0"
     outputs.all {
         (this as BaseVariantOutputImpl).outputFileName =
-            "Runner-${variantVersion}-${buildTypeName}.apk"
+            "RunnerIDE-${variantVersion}-${buildTypeName}.apk"
     }
 }
 

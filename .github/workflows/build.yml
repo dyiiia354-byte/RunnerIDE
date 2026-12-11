@@ -398,9 +398,9 @@ jobs:
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Runner-Debug-APK-${{ github.run_number }}
+          name: RunnerIDE-Debug-APK-${{ github.run_number }}
           path: |
-            app/build/outputs/apk/debug/Runner-*.apk
+            app/build/outputs/apk/debug/RunnerIDE-*.apk
             app/build/outputs/apk/debug/*.sha256
           if-no-files-found: error
           overwrite: false
@@ -409,9 +409,9 @@ jobs:
         if: steps.build.outcome == 'success' && steps.build.outputs.release_built == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Runner-Release-APK-${{ github.run_number }}
+          name: RunnerIDE-Release-APK-${{ github.run_number }}
           path: |
-            app/build/outputs/apk/release/Runner-*.apk
+            app/build/outputs/apk/release/RunnerIDE-*.apk
             app/build/outputs/apk/release/*.sha256
           if-no-files-found: error
           overwrite: false
@@ -423,7 +423,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          APKS=(app/build/outputs/apk/release/Runner-*.apk)
+          APKS=(app/build/outputs/apk/release/RunnerIDE-*.apk)
           APK="${APKS[0]:-}"
           if [ -z "$APK" ] || [ ! -f "$APK" ]; then
             echo "::error::Release APK не найден"
@@ -449,14 +449,14 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: "Runner v1.0.${{ github.run_number }}"
+          name: "Runner IDE v1.0.${{ github.run_number }}"
           body: |
-            Автоматическая сборка APK автономного ИИ-агента Runner для Android.
+            Автоматическая сборка APK мобильной AI-IDE Runner IDE (ответвление экосистемы Runner) для Android.
 
             APK подписан ключом проекта и устанавливается поверх предыдущих версий.
             Рядом лежит `.sha256` — сверьте его после скачивания.
           files: |
-            app/build/outputs/apk/release/Runner-*.apk
+            app/build/outputs/apk/release/RunnerIDE-*.apk
             app/build/outputs/apk/release/*.sha256
           fail_on_unmatched_files: true
         env:

@@ -1,0 +1,113 @@
+package com.runner.ide.ide
+
+import com.runner.ide.ui.components.WebPreviewSource
+
+/**
+ * Узел дерева файлов рабочей папки IDE.
+ */
+data class IdeFileNode(
+    val path: String,
+    val name: String,
+    val isDirectory: Boolean,
+    val depth: Int,
+    val isExpanded: Boolean = false,
+    val sizeBytes: Long = 0L,
+    val extension: String = "",
+    val lastModified: Long = 0L
+)
+
+/**
+ * Открытая вкладка файла в редакторе IDE.
+ */
+data class IdeTab(
+    val path: String,
+    val name: String,
+    val content: String,
+    val savedContent: String,
+    val language: String,
+    val cursorOffset: Int = 0,
+    val cursorLine: Int = 1,
+    val cursorColumn: Int = 1,
+    val undoStack: List<String> = emptyList(),
+    val redoStack: List<String> = emptyList(),
+    val isReadOnly: Boolean = false,
+    val loadError: String? = null
+) {
+    val isDirty: Boolean get() = content != savedContent
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+}
+
+/**
+ * Совпадение глобального поиска по проекту.
+ */
+data class IdeSearchResult(
+    val filePath: String,
+    val relativePath: String,
+    val lineNumber: Int,
+    val lineText: String,
+    val matchStart: Int,
+    val matchEnd: Int
+)
+
+/**
+ * Запись вывода встроенного терминала IDE.
+ */
+data class IdeTerminalEntry(
+    val id: Long,
+    val command: String,
+    val output: String,
+    val workingDir: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val isError: Boolean = false,
+    val usedTermux: Boolean = false
+)
+
+/**
+ * Нижняя панель IDE.
+ */
+enum class IdeBottomPanel(val title: String) {
+    NONE("Скрыто"),
+    TERMINAL("Терминал"),
+    AI_ASSISTANT("AI Ассистент"),
+    SEARCH("Поиск"),
+    DIFF("Diff")
+}
+
+/**
+ * Единое состояние экрана Runner IDE.
+ */
+data class IdeUiState(
+    val workspaceRoot: String = "",
+    val gitBranch: String? = null,
+    val fileTree: List<IdeFileNode> = emptyList(),
+    val expandedDirs: Set<String> = emptySet(),
+    val showHiddenFiles: Boolean = false,
+    val openTabs: List<IdeTab> = emptyList(),
+    val activeTabPath: String? = null,
+    val showExplorer: Boolean = true,
+    val activeBottomPanel: IdeBottomPanel = IdeBottomPanel.NONE,
+    val terminalEntries: List<IdeTerminalEntry> = emptyList(),
+    val terminalHistory: List<String> = emptyList(),
+    val terminalCwd: String = "",
+    val isRunningCommand: Boolean = false,
+    val projectSearchQuery: String = "",
+    val projectSearchResults: List<IdeSearchResult> = emptyList(),
+    val isSearchingProject: Boolean = false,
+    val showFindInFile: Boolean = false,
+    val findInFileQuery: String = "",
+    val replaceInFileQuery: String = "",
+    val findMatchRanges: List<IntRange> = emptyList(),
+    val currentFindMatchIndex: Int = 0,
+    val editorFontSizeSp: Int = 13,
+    val wordWrap: Boolean = false,
+    val showLineNumbers: Boolean = true,
+    val statusMessage: String? = null,
+    val previewSource: WebPreviewSource? = null
+) {
+    val activeTab: IdeTab?
+        get() = openTabs.firstOrNull { it.path == activeTabPath }
+
+    val dirtyTabCount: Int
+        get() = openTabs.count { it.isDirty }
+}

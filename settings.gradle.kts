@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Runner"
+rootProject.name = "RunnerIDE"
 include(":app")

@@ -13,10 +13,9 @@
 -dontwarn kotlinx.coroutines.flow.**
 
 # --- Android Manifest components & Room database ---
--keep class com.runner.app.MainActivity { *; }
--keep class com.runner.app.ui.OverlayActivity { *; }
--keep class com.runner.app.service.** { *; }
--keep class com.runner.app.data.db.** { *; }
+-keep class com.runner.ide.MainActivity { *; }
+-keep class com.runner.ide.service.** { *; }
+-keep class com.runner.ide.data.db.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }
 
 # --- PDFBox-Android (com.tom-roush:pdfbox-android:2.0.27.0) ---

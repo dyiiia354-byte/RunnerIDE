@@ -1,0 +1,6456 @@
+package com.runner.ide.ui
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import com.runner.ide.util.CrashReportManager
+import android.service.voice.VoiceInteractionService
+import androidx.compose.runtime.DisposableEffect
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import com.runner.ide.util.StoragePathUtils
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.runner.ide.data.AppSettings
+import com.runner.ide.data.AppThemeMode
+import com.runner.ide.data.ColorSource
+import com.runner.ide.ui.theme.SecondaryMint
+import com.runner.ide.data.ConnectionTestResult
+import com.runner.ide.data.ConnectionDiagnosis
+import com.runner.ide.data.Provider
+import com.runner.ide.data.ProviderStore
+import com.runner.ide.data.ThemeConfig
+import com.runner.ide.tools.RootChecker
+import com.runner.ide.tools.ShizukuBridge
+import com.runner.ide.tools.ShellLog
+import com.runner.ide.tools.TermuxBridge
+import com.runner.ide.tools.ToolDispatcher
+import com.runner.ide.tools.TrashStore
+import com.runner.ide.ui.components.DONATE_GITHUB_REPO
+import com.runner.ide.ui.components.DONATE_TG_CHANNEL
+import com.runner.ide.ui.components.DONATE_TIKTOK
+import com.runner.ide.ui.components.BrandLogoOrMonogram
+import com.runner.ide.ui.components.ProviderLogos
+import com.runner.ide.ui.components.RunnerIcons
+import com.runner.ide.ui.components.openExternalUrl
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.runner.ide.ui.theme.MotionTokens
+import com.runner.ide.ui.theme.StatusSuccess
+import com.runner.ide.ui.theme.RunnerShapes
+import com.runner.ide.ui.theme.Spacing
+import com.runner.ide.ui.theme.StatusWarning
+import com.runner.ide.ui.theme.TypeScale
+import com.runner.ide.ui.theme.accessibleMinHeight
+import com.runner.ide.ui.theme.bounceClick
+import com.runner.ide.ui.theme.bounceOnPress
+import com.runner.ide.util.PluralUtils
+import kotlinx.coroutines.launch
+import java.net.URI
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private sealed interface SettingsRoute {
+    data object Root : SettingsRoute
+    data object Providers : SettingsRoute
+    data class ProviderEdit(val providerId: String) : SettingsRoute
+    data object AgentBehavior : SettingsRoute
+    data object AgentTools : SettingsRoute
+    data object AgentWorkspace : SettingsRoute
+    data object Commands : SettingsRoute
+    data object Access : SettingsRoute
+    data object Security : SettingsRoute
+    data object Appearance : SettingsRoute
+    data object Network : SettingsRoute
+    data object Diagnostics : SettingsRoute
+    data object Data : SettingsRoute
+    data object Usage : SettingsRoute
+    data object About : SettingsRoute
+
+    /** Журнал обратимых операций: удаления и перемещения. */
+    data object Trash : SettingsRoute
+
+    /** Журнал shell-команд: выполненные и отклонённые. */
+    data object ShellLog : SettingsRoute
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    viewModel: MainViewModel,
+    onBackClick: () -> Unit,
+    onOpenStorageSettings: () -> Unit,
+    onOpenAppSettings: () -> Unit = {},
+    onOpenSupport: () -> Unit = {}
+) {
+    var routeStack by remember { mutableStateOf<List<SettingsRoute>>(listOf(SettingsRoute.Root)) }
+    val route = routeStack.lastOrNull() ?: SettingsRoute.Root
+
+    fun navigateTo(target: SettingsRoute) {
+        if (routeStack.lastOrNull() != target) {
+            routeStack = routeStack + target
+        }
+    }
+
+    val goBack: () -> Unit = {
+        if (routeStack.size > 1) {
+            routeStack = routeStack.dropLast(1)
+        } else {
+            onBackClick()
+        }
+    }
+
+    BackHandler(enabled = routeStack.size > 1) { goBack() }
+
+    val title = when (route) {
+        SettingsRoute.Root -> "Настройки"
+        SettingsRoute.Providers -> "Провайдеры"
+        is SettingsRoute.ProviderEdit -> "Провайдер"
+        SettingsRoute.AgentBehavior -> "Поведение"
+        SettingsRoute.AgentTools -> "Инструменты и доступ"
+        SettingsRoute.AgentWorkspace -> "Рабочая папка"
+        SettingsRoute.Commands -> "Свои команды"
+        SettingsRoute.Access -> "Доступы"
+        SettingsRoute.Security -> "Безопасность"
+        SettingsRoute.Appearance -> "Внешний вид"
+        SettingsRoute.Network -> "Сеть и прокси"
+        SettingsRoute.Diagnostics -> "Диагностика"
+        SettingsRoute.Data -> "Данные"
+        SettingsRoute.Usage -> "Расход и лимиты"
+        SettingsRoute.About -> "О приложении"
+        SettingsRoute.Trash -> "Корзина"
+        SettingsRoute.ShellLog -> "Журнал команд"
+    }
+
+    val backInteractionSource = remember { MutableInteractionSource() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    AnimatedContent(
+                        targetState = title to routeStack.size,
+                        transitionSpec = {
+                            MotionTokens.sharedAxisTitleTransition(
+                                forward = targetState.second >= initialState.second
+                            )
+                        },
+                        contentKey = { it.first },
+                        label = "settings_title"
+                    ) { (animatedTitle, _) ->
+                        Text(
+                            text = animatedTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = goBack,
+                        interactionSource = backInteractionSource,
+                        modifier = Modifier.bounceOnPress(backInteractionSource)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.ArrowBack,
+                            contentDescription = "Назад",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .consumeWindowInsets(paddingValues)
+                .imePadding()
+        ) {
+            AnimatedContent(
+                targetState = route to routeStack.size,
+                transitionSpec = {
+                    MotionTokens.sharedAxisXTransition(
+                        forward = targetState.second >= initialState.second
+                    )
+                },
+                contentKey = { it.first },
+                modifier = Modifier.fillMaxSize(),
+                label = "settings_route"
+            ) { (current, _) ->
+                when (current) {
+                    SettingsRoute.Root -> SettingsRoot(viewModel) { navigateTo(it) }
+
+                    SettingsRoute.Providers -> ProvidersList(viewModel) { navigateTo(SettingsRoute.ProviderEdit(it)) }
+
+                    is SettingsRoute.ProviderEdit -> ProviderEditScreen(
+                        viewModel = viewModel,
+                        providerId = current.providerId,
+                        onDeleted = {
+                            routeStack = if (routeStack.size > 1) {
+                                routeStack.dropLast(1)
+                            } else {
+                                listOf(SettingsRoute.Root, SettingsRoute.Providers)
+                            }
+                        }
+                    )
+
+                    SettingsRoute.AgentBehavior -> AgentBehaviorSettings(viewModel)
+                    SettingsRoute.AgentTools -> AgentToolsSettings(viewModel) { navigateTo(it) }
+                    SettingsRoute.AgentWorkspace -> AgentWorkspaceSettings(viewModel)
+
+                    SettingsRoute.Commands -> CustomCommandsScreen(viewModel)
+
+                    SettingsRoute.Access -> AccessSettings(viewModel, onOpenStorageSettings, onOpenAppSettings)
+
+                    SettingsRoute.Security -> SecuritySettings(viewModel)
+
+                    SettingsRoute.Appearance -> AppearanceSettings(viewModel)
+                    SettingsRoute.Network -> NetworkSettings(viewModel)
+                    SettingsRoute.Diagnostics -> DiagnosticsSettings { navigateTo(it) }
+                    SettingsRoute.Data -> DataSettings(viewModel) { navigateTo(it) }
+                    SettingsRoute.Usage -> UsageSettings(viewModel)
+                    SettingsRoute.About -> AboutSettings(viewModel, onOpenSupport)
+
+                    SettingsRoute.Trash -> TrashListScreen(viewModel)
+
+                    SettingsRoute.ShellLog -> ShellLogScreen()
+                }
+            }
+        }
+    }
+}
+
+
+private data class SearchableSetting(
+    val title: String,
+    val section: String,
+    val description: String,
+    val icon: ImageVector? = null,
+    val route: SettingsRoute? = null,
+    val onClick: (() -> Unit)? = null
+)
+
+@Composable
+private fun SettingsRoot(
+    viewModel: MainViewModel,
+    onNavigate: (SettingsRoute) -> Unit
+) {
+    val providers by viewModel.providers.collectAsState()
+    val activeProvider by viewModel.activeProvider.collectAsState()
+    val appSettings by viewModel.settings.collectAsState()
+    val hasStorage by viewModel.hasStoragePermission.collectAsState()
+    val hasAudio by viewModel.hasAudioPermission.collectAsState()
+    val allPermissionsGranted = hasStorage && hasAudio
+    val securitySummary = when {
+        appSettings.secureScreenMode && appSettings.hideNotificationPreviews ->
+            "Экран и уведомления защищены"
+        appSettings.secureScreenMode || appSettings.hideNotificationPreviews ->
+            "Часть защиты включена"
+        else -> "Всё выключено"
+    }
+    val customCommands by viewModel.customCommands.collectAsState()
+    val context = LocalContext.current
+
+    var searchQuery by remember { mutableStateOf("") }
+    val activeModelLogo = remember(
+        activeProvider?.activeModel,
+        activeProvider?.id,
+        activeProvider?.name,
+        activeProvider?.baseUrl
+    ) {
+        activeProvider?.let { p ->
+            ProviderLogos.forModelOrProvider(
+                modelId = p.activeModel,
+                providerId = p.id,
+                providerName = p.name,
+                baseUrl = p.baseUrl
+            )
+        }
+    }
+
+    val searchableItems = listOf(
+        SearchableSetting(
+            title = "Провайдеры и ключи",
+            section = "Провайдеры",
+            description = "Ключей: ${providers.count { it.apiKey.isNotBlank() }} · Активен: ${activeProvider?.name ?: "не выбран"}",
+            icon = RunnerIcons.VpnKey,
+            route = SettingsRoute.Providers
+        ),
+        SearchableSetting(
+            title = "Модель",
+            section = "Провайдеры",
+            description = formatModelName(activeProvider?.activeModel.orEmpty()).ifEmpty { "Выбрать модель" },
+            icon = activeModelLogo ?: RunnerIcons.Layers,
+            route = SettingsRoute.Providers
+        ),
+        SearchableSetting(
+            title = "Профили инструкций",
+            section = "Агент · Поведение",
+            description = "Пресеты системного промпта и свои инструкции",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.AgentBehavior
+        ),
+        SearchableSetting(
+            title = "Температура и лимиты",
+            section = "Агент · Поведение",
+            description = "${appSettings.temperature} · ${if (appSettings.maxSteps == 0) "Без лимита" else PluralUtils.steps(appSettings.maxSteps)}",
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.AgentBehavior
+        ),
+        SearchableSetting(
+            title = "Планирование шагов",
+            section = "Агент · Поведение",
+            description = if (appSettings.planningEnabled) "Включено" else "Выключено",
+            icon = RunnerIcons.CheckCircle,
+            route = SettingsRoute.AgentBehavior
+        ),
+        SearchableSetting(
+            title = "Бюджет контекста",
+            section = "Агент · Поведение",
+            description = when {
+                appSettings.contextBudgetChars >= 1_000_000 -> "${appSettings.contextBudgetChars / 1_000_000}M символов"
+                else -> "${appSettings.contextBudgetChars / 1000}K символов"
+            },
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.AgentBehavior
+        ),
+        SearchableSetting(
+            title = "Рабочая папка проекта",
+            section = "Агент · Рабочая папка",
+            description = appSettings.defaultWorkingDir.takeIf { it.isNotBlank() } ?: "Вся память",
+            icon = RunnerIcons.FolderSpecial,
+            route = SettingsRoute.AgentWorkspace
+        ),
+        SearchableSetting(
+            title = "Подтверждения и сухой прогон",
+            section = "Агент · Инструменты",
+            description = if (appSettings.confirmDangerous) "Подтверждение опасных действий" else "Без подтверждений",
+            icon = RunnerIcons.Warning,
+            route = SettingsRoute.AgentTools
+        ),
+        SearchableSetting(
+            title = "Shell, root и мосты",
+            section = "Агент · Инструменты",
+            description = "Shell, root, Termux и Shizuku",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.AgentTools
+        ),
+        SearchableSetting(
+            title = "Termux-мост",
+            section = "Агент · Инструменты",
+            description = TermuxBridge.status(context),
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.AgentTools
+        ),
+        SearchableSetting(
+            title = "Shizuku-мост",
+            section = "Агент · Инструменты",
+            description = if (ShizukuBridge.isInstalled(context)) "Установлен, работает через rish" else "Не установлен",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.AgentTools
+        ),
+        SearchableSetting(
+            title = "Журнал shell-команд",
+            section = "Агент · Инструменты",
+            description = "Выполненные и отклонённые команды",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.ShellLog
+        ),
+        SearchableSetting(
+            title = "Свои команды",
+            section = "Агент",
+            description = if (customCommands.isEmpty()) "Нет команд" else "Сохранено: ${PluralUtils.commands(customCommands.size)}",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.Commands
+        ),
+        SearchableSetting(
+            title = "Разрешения и доступы",
+            section = "Доступы",
+            description = if (allPermissionsGranted) "Все разрешения выданы" else "Требуется настройка",
+            icon = RunnerIcons.FolderOpen,
+            route = SettingsRoute.Access
+        ),
+        SearchableSetting(
+            title = "Безопасность",
+            section = "Безопасность",
+            description = securitySummary,
+            icon = RunnerIcons.Security,
+            route = SettingsRoute.Security
+        ),
+        SearchableSetting(
+            title = "Скрывать в недавних (FLAG_SECURE)",
+            section = "Безопасность",
+            description = if (appSettings.secureScreenMode) "Включено" else "Выключено",
+            icon = RunnerIcons.VisibilityOff,
+            route = SettingsRoute.Security
+        ),
+        SearchableSetting(
+            title = "Скрывать текст в уведомлениях",
+            section = "Безопасность",
+            description = if (appSettings.hideNotificationPreviews) "Включено" else "Выключено",
+            icon = RunnerIcons.VisibilityOff,
+            route = SettingsRoute.Security
+        ),
+        SearchableSetting(
+            title = "Тема и AMOLED",
+            section = "Внешний вид",
+            description = "Тёмная/светлая тема, динамический цвет, чистый чёрный",
+            icon = RunnerIcons.FormatPaint,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Масштаб текста",
+            section = "Внешний вид",
+            description = "${(appSettings.textScale * 100).roundToInt()}%",
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Детали вызовов инструментов",
+            section = "Внешний вид",
+            description = if (appSettings.showToolDetails) "Показываются" else "Скрыты",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Статистика ответов",
+            section = "Внешний вид",
+            description = if (appSettings.showStats) "Показывается" else "Скрыта",
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Плавные анимации",
+            section = "Внешний вид",
+            description = if (appSettings.motionEnabled) "Включены" else "Выключены",
+            icon = RunnerIcons.PlayCircle,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Улучшенная доступность",
+            section = "Внешний вид",
+            description = if (appSettings.accessibilityEnhanced) "Крупные зоны нажатия включены" else "Выключена",
+            icon = RunnerIcons.TouchApp,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Классический вид чата",
+            section = "Внешний вид",
+            description = if (appSettings.chatClassicLook) "Включён" else "Новый спокойный вид",
+            icon = RunnerIcons.ChatBubble,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Не гасить экран во время работы",
+            section = "Внешний вид",
+            description = if (appSettings.keepScreenOnWhileRunning) "Включено" else "Стандартный таймаут",
+            icon = RunnerIcons.Visibility,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Enter отправляет сообщение",
+            section = "Внешний вид",
+            description = if (appSettings.sendOnEnter) "Enter отправляет" else "Enter переносит строку",
+            icon = RunnerIcons.Edit,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Уведомления о завершении задач",
+            section = "Внешний вид",
+            description = if (appSettings.notifyOnCompletion) "Включены" else "Выключены",
+            icon = RunnerIcons.SmartToy,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Озвучка ответов (TTS)",
+            section = "Внешний вид",
+            description = if (appSettings.autoSpeakResponses) "Автоозвучка включена" else "Только по кнопке",
+            icon = RunnerIcons.VolumeUp,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Вибрация и тактильный отклик",
+            section = "Внешний вид",
+            description = if (appSettings.hapticEnabled) "Включена" else "Выключена",
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.Appearance
+        ),
+        SearchableSetting(
+            title = "Сеть и прокси",
+            section = "Сеть",
+            description = if (appSettings.reverseProxyUrl.isBlank()) "Прямое подключение" else appSettings.reverseProxyUrl,
+            icon = RunnerIcons.Refresh,
+            route = SettingsRoute.Network
+        ),
+        SearchableSetting(
+            title = "Таймауты сети",
+            section = "Сеть",
+            description = "Подключение ${appSettings.connectTimeoutSeconds}с · Ответ ${appSettings.responseTimeoutSeconds}с",
+            icon = RunnerIcons.Tune,
+            route = SettingsRoute.Network
+        ),
+        SearchableSetting(
+            title = "Кастомные заголовки",
+            section = "Сеть",
+            description = if (appSettings.customHeaders.isNotBlank()) "Заданы" else "Не заданы",
+            icon = RunnerIcons.Terminal,
+            route = SettingsRoute.Network
+        ),
+        SearchableSetting(
+            title = "Диагностика и отчёт",
+            section = "Диагностика",
+            description = "Отчёт о сбое и журнал shell",
+            icon = RunnerIcons.BugReport,
+            route = SettingsRoute.Diagnostics
+        ),
+        SearchableSetting(
+            title = "Корзина удалённых файлов",
+            section = "Данные",
+            description = "Восстановление файлов и очистка",
+            icon = RunnerIcons.Undo,
+            route = SettingsRoute.Data
+        ),
+        SearchableSetting(
+            title = "Расход и лимиты",
+            section = "Данные",
+            description = "Токены, запросы и баланс провайдера",
+            icon = RunnerIcons.NetworkCheck,
+            route = SettingsRoute.Usage
+        ),
+        SearchableSetting(
+            title = "Поддержать проект",
+            section = "О приложении",
+            description = "TON и Telegram Stars",
+            icon = RunnerIcons.Favorite,
+            route = SettingsRoute.About
+        ),
+        SearchableSetting(
+            title = "Telegram-канал",
+            section = "О приложении",
+            description = "@runner_agent: новости разработки",
+            icon = RunnerIcons.Telegram,
+            onClick = { openExternalUrl(context, DONATE_TG_CHANNEL) }
+        ),
+        SearchableSetting(
+            title = "TikTok",
+            section = "О приложении",
+            description = "@runner_agent",
+            icon = RunnerIcons.MusicNote,
+            onClick = { openExternalUrl(context, DONATE_TIKTOK) }
+        ),
+        SearchableSetting(
+            title = "Сбросить все настройки",
+            section = "О приложении",
+            description = "К заводским значениям",
+            icon = RunnerIcons.RestartAlt,
+            route = SettingsRoute.About
+        )
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        // Поле поиска настроек
+        BasicTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RunnerShapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    RunnerShapes.medium
+                ),
+            textStyle = TextStyle(
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.label
+            ),
+            singleLine = true,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            decorationBox = { innerTextField ->
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Search,
+                        contentDescription = "Поиск",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Поиск по настройкам…",
+                                color = MaterialTheme.colorScheme.outline,
+                                fontSize = TypeScale.label
+                            )
+                        }
+                        innerTextField()
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = RunnerIcons.Close,
+                                contentDescription = "Очистить",
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        )
+
+        val trimmedQuery = searchQuery.trim()
+        if (trimmedQuery.isNotEmpty()) {
+            val matches = remember(trimmedQuery, searchableItems) {
+                searchableItems.filter {
+                    it.title.contains(trimmedQuery, ignoreCase = true) ||
+                    it.section.contains(trimmedQuery, ignoreCase = true) ||
+                    it.description.contains(trimmedQuery, ignoreCase = true)
+                }
+            }
+
+            if (matches.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Ничего не найдено по запросу «$trimmedQuery»",
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = TypeScale.label
+                    )
+                }
+            } else {
+                SettingsGroup("Найдено (${matches.size})") {
+                    matches.forEachIndexed { index, item ->
+                        if (index > 0) SettingsDivider()
+                        SettingsRow(
+                            label = item.title,
+                            value = "${item.section} · ${item.description}",
+                            onClick = {
+                                if (item.route != null) {
+                                    onNavigate(item.route)
+                                } else {
+                                    item.onClick?.invoke()
+                                    searchQuery = ""
+                                }
+                            },
+                            icon = item.icon
+                        )
+                    }
+                }
+            }
+        } else {
+            // Обзор: только статусы и короткие переходы, без простыни тумблеров.
+            SettingsGroup("Провайдеры") {
+            val keysCount = providers.count { it.apiKey.isNotBlank() }
+            SettingsRow(
+                label = "Провайдеры и ключи",
+                value = "Ключей: $keysCount · Активен: ${activeProvider?.name ?: "не выбран"}",
+                onClick = { onNavigate(SettingsRoute.Providers) },
+                icon = RunnerIcons.VpnKey
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Модель",
+                value = formatModelName(activeProvider?.activeModel.orEmpty()).ifEmpty { "Выбрать модель" },
+                onClick = { onNavigate(SettingsRoute.Providers) },
+                icon = activeModelLogo ?: RunnerIcons.Layers
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Сеть и прокси",
+                value = if (appSettings.reverseProxyUrl.isBlank()) {
+                    "Прямое подключение · ${appSettings.connectTimeoutSeconds}/${appSettings.responseTimeoutSeconds} с"
+                } else {
+                    appSettings.reverseProxyUrl
+                },
+                onClick = { onNavigate(SettingsRoute.Network) },
+                icon = RunnerIcons.Refresh
+            )
+        }
+
+        SettingsGroup("Агент") {
+            SettingsRow(
+                label = "Поведение",
+                value = "${appSettings.temperature} · " +
+                        if (appSettings.maxSteps == 0) "Без лимита" else PluralUtils.steps(appSettings.maxSteps),
+                onClick = { onNavigate(SettingsRoute.AgentBehavior) },
+                icon = RunnerIcons.Tune
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Инструменты и доступ",
+                value = if (appSettings.readOnlyMode) {
+                    "Только чтение"
+                } else if (appSettings.confirmDangerous) {
+                    "Подтверждения включены"
+                } else {
+                    "Без подтверждений"
+                },
+                onClick = { onNavigate(SettingsRoute.AgentTools) },
+                icon = RunnerIcons.Terminal
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Рабочая папка",
+                value = appSettings.defaultWorkingDir
+                    .takeIf { it.isNotBlank() }
+                    ?.trimEnd('/')
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: "Вся память",
+                onClick = { onNavigate(SettingsRoute.AgentWorkspace) },
+                icon = RunnerIcons.FolderSpecial
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Свои команды",
+                value = if (customCommands.isEmpty()) "Нет команд" else PluralUtils.commands(customCommands.size),
+                onClick = { onNavigate(SettingsRoute.Commands) },
+                icon = RunnerIcons.Terminal
+            )
+        }
+
+        SettingsGroup("Доступы") {
+            SettingsRow(
+                label = "Разрешения и доступы",
+                value = if (allPermissionsGranted) "все выданы" else "настроить",
+                valueColor = if (allPermissionsGranted) StatusSuccess else StatusWarning,
+                onClick = { onNavigate(SettingsRoute.Access) },
+                icon = RunnerIcons.FolderOpen
+            )
+        }
+
+        SettingsGroup("Безопасность") {
+            SettingsRow(
+                label = "Защита экрана и уведомлений",
+                value = securitySummary,
+                onClick = { onNavigate(SettingsRoute.Security) },
+                icon = RunnerIcons.Security
+            )
+        }
+
+        SettingsGroup("Внешний вид") {
+            SettingsRow(
+                label = "Тема, голос и интерфейс",
+                value = "Тема, озвучка, вибрация, подсказки",
+                onClick = { onNavigate(SettingsRoute.Appearance) },
+                icon = RunnerIcons.FormatPaint
+            )
+        }
+
+        SettingsGroup("Данные") {
+            SettingsRow(
+                label = "Расход и лимиты",
+                value = "Токены, запросы и баланс",
+                onClick = { onNavigate(SettingsRoute.Usage) },
+                icon = RunnerIcons.NetworkCheck
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Корзина файлов",
+                value = "Восстановление и очистка",
+                onClick = { onNavigate(SettingsRoute.Data) },
+                icon = RunnerIcons.Undo
+            )
+        }
+
+        SettingsGroup("Диагностика") {
+            SettingsRow(
+                label = "Диагностика и журналы",
+                value = "Отчёт о сбое и журнал shell",
+                onClick = { onNavigate(SettingsRoute.Diagnostics) },
+                icon = RunnerIcons.BugReport
+            )
+        }
+
+        SettingsGroup("О приложении") {
+            SettingsRow(
+                label = "О проекте, атрибуция и сброс",
+                value = "Runner IDE",
+                onClick = { onNavigate(SettingsRoute.About) },
+                icon = RunnerIcons.Info
+            )
+        }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+@Composable
+private fun AboutSettings(viewModel: MainViewModel, onOpenSupport: () -> Unit) {
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup("О проекте") {
+            SettingsRow(
+                label = "Runner IDE",
+                value = "IDE-ответвление оригинального Runner (ArddMobX)",
+                onClick = { openExternalUrl(context, DONATE_GITHUB_REPO) },
+                icon = RunnerIcons.Info
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Поддержать экосистему Runner",
+                value = "TON · Telegram",
+                onClick = onOpenSupport,
+                icon = RunnerIcons.Favorite
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Telegram-канал",
+                value = "@runner_agent",
+                onClick = { openExternalUrl(context, DONATE_TG_CHANNEL) },
+                icon = RunnerIcons.Telegram
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "TikTok",
+                value = "@runner_agent",
+                onClick = { openExternalUrl(context, DONATE_TIKTOK) },
+                icon = RunnerIcons.MusicNote
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Оригинальный Runner на GitHub",
+                value = "ArddMobX/Runner",
+                onClick = { openExternalUrl(context, DONATE_GITHUB_REPO) },
+                icon = RunnerIcons.Code
+            )
+        }
+
+        SettingsGroup("Сброс") {
+            var showResetDialog by remember { mutableStateOf(false) }
+
+            SettingsRow(
+                label = "Сбросить все настройки",
+                value = "К заводским значениям",
+                valueColor = MaterialTheme.colorScheme.error,
+                onClick = { showResetDialog = true },
+                icon = RunnerIcons.RestartAlt
+            )
+
+            if (showResetDialog) {
+                AlertDialog(
+                    onDismissRequest = { showResetDialog = false },
+                    title = {
+                        Text(
+                            text = "Сбросить настройки?",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Все параметры приложения вернутся к исходным заводским значениям. API-ключи провайдеров и история чатов не будут удалены.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = TypeScale.body
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.resetSettingsToDefault()
+                                showResetDialog = false
+                            }
+                        ) {
+                            Text(
+                                text = "Сбросить",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showResetDialog = false }) {
+                            Text(
+                                text = "Отмена",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RunnerShapes.large
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun DataSettings(
+    viewModel: MainViewModel,
+    onNavigate: (SettingsRoute) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        TrashSettings(viewModel, onNavigate)
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DiagnosticsSettings(onNavigate: (SettingsRoute) -> Unit) {
+    val context = LocalContext.current
+    var showReportPreviewDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup("Диагностика и отчёт о сбоях") {
+            SettingsRow(
+                label = "Отчёт о сбое и неполадках",
+                value = "Скопировать в буфер",
+                onClick = {
+                    CrashReportManager.copyReport(context, "Отчёт вызван пользователем из настроек")
+                },
+                icon = RunnerIcons.BugReport
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Просмотр отчёта",
+                value = "Открыть текст",
+                onClick = {
+                    showReportPreviewDialog = true
+                },
+                icon = RunnerIcons.Article
+            )
+        }
+
+        if (showReportPreviewDialog) {
+            val reportText = remember { CrashReportManager.buildReport(context, "Диагностический отчёт") }
+            AlertDialog(
+                onDismissRequest = { showReportPreviewDialog = false },
+                title = {
+                    Text(
+                        text = "Диагностический отчёт",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .clip(RunnerShapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
+                            .padding(10.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = reportText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = TypeScale.caption,
+                                fontFamily = FontFamily.Monospace,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Отчёт о сбое Runner", reportText))
+                            Toast.makeText(context, "Отчёт скопирован в буфер", Toast.LENGTH_SHORT).show()
+                            showReportPreviewDialog = false
+                        }
+                    ) {
+                        Text(
+                            text = "Скопировать",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showReportPreviewDialog = false }) {
+                        Text(
+                            text = "Закрыть",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RunnerShapes.large
+            )
+        }
+
+        SettingsGroup("Журналы") {
+            SettingsRow(
+                label = "Журнал shell-команд",
+                value = "выполненные и отклонённые",
+                onClick = { onNavigate(SettingsRoute.ShellLog) },
+                icon = RunnerIcons.Terminal
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecuritySettings(viewModel: MainViewModel) {
+    val appSettings by viewModel.settings.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup("Экран и уведомления") {
+            SecurityToggleRow(
+                title = "Скрывать в недавних приложениях",
+                description = "Блокирует скриншоты и скрывает экран в списке задач",
+                checked = appSettings.secureScreenMode,
+                onCheckedChange = {
+                    viewModel.updateSettings(appSettings.copy(secureScreenMode = it))
+                }
+            )
+            SettingsDivider()
+            SecurityToggleRow(
+                title = "Скрывать текст в уведомлениях",
+                description = "Без названий чатов и ответов в шторке уведомлений",
+                checked = appSettings.hideNotificationPreviews,
+                onCheckedChange = {
+                    viewModel.updateSettings(appSettings.copy(hideNotificationPreviews = it))
+                }
+            )
+        }
+
+        SettingsGroup("Отчёты и приватность") {
+            Text(
+                text = "Ключи, заголовки Authorization и пароли вырезаются из отчётов автоматически.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SecurityToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body
+            )
+            Text(
+                text = description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = runnerSwitchColors()
+        )
+    }
+}
+
+@Composable
+private fun NetworkSettings(viewModel: MainViewModel) {
+    val appSettings by viewModel.settings.collectAsState()
+    val activeProvider by viewModel.activeProvider.collectAsState()
+    val connectionState by viewModel.connectionTestState.collectAsState()
+    val context = LocalContext.current
+    var proxyUrl by remember { mutableStateOf(appSettings.reverseProxyUrl) }
+    var lastPersistedProxy by remember { mutableStateOf(appSettings.reverseProxyUrl) }
+    LaunchedEffect(appSettings.reverseProxyUrl) {
+        if (appSettings.reverseProxyUrl != lastPersistedProxy) {
+            proxyUrl = appSettings.reverseProxyUrl
+            lastPersistedProxy = appSettings.reverseProxyUrl
+        }
+    }
+    val isValidProxy = remember(proxyUrl) { isValidHttpUrl(proxyUrl) }
+
+    fun onProxyInputChanged(raw: String) {
+        proxyUrl = raw
+        val trimmed = raw.trim()
+        if (isPersistableReverseProxyUrl(trimmed) && trimmed != appSettings.reverseProxyUrl) {
+            lastPersistedProxy = trimmed
+            viewModel.updateSettings(appSettings.copy(reverseProxyUrl = trimmed))
+        }
+    }
+
+    // VPN или другая сеть включилась, пока открыт экран: перепроверяем сами,
+    // но только если предыдущая проверка не удалась или её ещё не было.
+    DisposableEffect(context) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        if (manager == null) {
+            onDispose { }
+        } else {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val state = viewModel.connectionTestState.value
+                    if (!state.isTesting && state.result?.isSuccess != true) {
+                        viewModel.testConnection()
+                    }
+                }
+            }
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+            } catch (_: Exception) {
+                // На некоторых прошивках колбэк недоступен. Ручная кнопка остаётся.
+            }
+            onDispose {
+                try {
+                    manager.unregisterNetworkCallback(callback)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup("Сеть и прокси") {
+            // 1. Поле Reverse Proxy
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Прокси-сервер (Reverse Proxy)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                BasicTextField(
+                    value = proxyUrl,
+                    onValueChange = { onProxyInputChanged(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RunnerShapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            RunnerShapes.small
+                        ),
+                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TypeScale.label),
+                    singleLine = true,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { innerTextField ->
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (proxyUrl.isEmpty()) {
+                                    Text(
+                                        text = "https://my-proxy.workers.dev/v1",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = TypeScale.label
+                                    )
+                                }
+                                innerTextField()
+                            }
+
+                            // Точка статуса валидности адреса
+                            if (proxyUrl.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isValidProxy) StatusSuccess else MaterialTheme.colorScheme.error
+                                        )
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    val text = readClipboard(context).trim()
+                                    if (text.isNotBlank()) {
+                                        onProxyInputChanged(text)
+                                    }
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = RunnerIcons.ContentPaste,
+                                    contentDescription = "Вставить из буфера",
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        proxyUrl.isBlank() -> "Если задан, запросы идут через него вместо прямого Base URL."
+                        isValidProxy -> "Адрес корректен и сохранён."
+                        else -> "Нужен полный адрес вида https://host/path (несохранённый черновик)"
+                    },
+                    color = if (proxyUrl.isNotBlank() && !isValidProxy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            // 2. Проверка соединения: статус и триггер - единый виджет.
+            // Тап по плашке запускает проверку заново, отдельная кнопка не нужна.
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Проверка соединения",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (proxyUrl.isNotBlank()) "Проверка соединения с ${activeProvider?.name ?: "API"} через прокси-сервер" else "Проверка соединения с ${activeProvider?.name ?: "API"}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ConnectionStatusWidget(
+                    isTesting = connectionState.isTesting,
+                    result = connectionState.result,
+                    onCheck = { viewModel.testConnection() }
+                )
+            }
+
+            SettingsDivider()
+
+            // 3a. Таймаут подключения
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Таймаут подключения",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${appSettings.connectTimeoutSeconds} с",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Время на установку сетевого соединения с сервером",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.CONNECT_TIMEOUT_PRESETS.map { sec -> sec to "${sec}с" },
+                    selected = appSettings.connectTimeoutSeconds,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(connectTimeoutSeconds = it)) }
+                )
+            }
+
+            SettingsDivider()
+
+            // 3b. Таймаут ответа
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Таймаут ответа",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${appSettings.responseTimeoutSeconds} с",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Ожидание ответа и генерации токенов моделью",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.RESPONSE_TIMEOUT_PRESETS.map { sec -> sec to "${sec}с" },
+                    selected = appSettings.responseTimeoutSeconds,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(responseTimeoutSeconds = it)) }
+                )
+            }
+
+            // 4. Кастомные заголовки (Custom Headers)
+            val customHeaders = appSettings.customHeaders
+            var showSecrets by remember { mutableStateOf(false) }
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Кастомные заголовки (Headers)",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = TypeScale.body,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Cloudflare Access, X-Api-Key. Заголовок Authorization здесь заменяет ключ выбранного провайдера.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = TypeScale.caption
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { showSecrets = !showSecrets },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showSecrets) RunnerIcons.VisibilityOff else RunnerIcons.Visibility,
+                                contentDescription = if (showSecrets) "Скрыть секреты" else "Показать секреты",
+                                tint = if (showSecrets) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                val text = readClipboard(context)
+                                if (text.isNotBlank()) {
+                                    val current = if (customHeaders.isBlank()) text.trim() else "${customHeaders.trim()}\n${text.trim()}"
+                                    viewModel.updateSettings(appSettings.copy(customHeaders = current))
+                                }
+                            },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = RunnerIcons.ContentPaste,
+                                contentDescription = "Вставить заголовки из буфера",
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                BasicTextField(
+                    value = customHeaders,
+                    onValueChange = {
+                        viewModel.updateSettings(appSettings.copy(customHeaders = it))
+                    },
+                    visualTransformation = if (showSecrets) VisualTransformation.None else remember { SecretHeadersVisualTransformation() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RunnerShapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            RunnerShapes.small
+                        )
+                        .padding(12.dp),
+                    textStyle = TextStyle(
+                        // Свой текст ярче подсказки: это содержимое, а не подпись
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.caption,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 16.sp
+                    ),
+                    minLines = 3,
+                    maxLines = 6,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { innerTextField ->
+                        Box {
+                            if (customHeaders.isEmpty()) {
+                                Text(
+                                    text = "CF-Access-Client-Id: xxx\nCF-Access-Client-Secret: yyy\nX-Custom-Auth: zzz",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    fontSize = TypeScale.caption,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Формат: Header: Value (по одной строке) или JSON-объект.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+        }
+
+    }
+}
+@Composable
+private fun AppearanceSettings(viewModel: MainViewModel) {
+    val appSettings by viewModel.settings.collectAsState()
+    val themeConfig by viewModel.themeConfig.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var permissionRefreshTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permissionRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        permissionRefreshTick++
+        if (isGranted) {
+            viewModel.updateSettings(appSettings.copy(notifyOnCompletion = true))
+        } else {
+            Toast.makeText(context, "Требуется разрешение на отправку уведомлений", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup("Тема") {
+            ThemeSettingsContent(
+                themeConfig = themeConfig,
+                onModeChange = { viewModel.setThemeMode(it) },
+                onSourceChange = { viewModel.setColorSource(it) },
+                onSeedColorChange = { viewModel.setCustomSeedColor(it) },
+                onAmoledChange = { viewModel.setAmoled(it) }
+            )
+        }
+
+        SettingsGroup("Интерфейс") {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Масштаб текста",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.TEXT_SCALES.map { scale ->
+                        scale to "${(scale * 100).roundToInt()}%"
+                    },
+                    selected = appSettings.textScale,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(textScale = it)) }
+                )
+            }
+            SettingsDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Детали вызовов инструментов",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Показывать аргументы и результат инструментов",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.showToolDetails,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(showToolDetails = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Статистика ответов",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Тайминги, токены и скорость ответа",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.showStats,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(showStats = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Плавные анимации",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Пружинные переходы экранов и карточек. Выключите для полного отключения",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.motionEnabled,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(motionEnabled = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Улучшенная доступность",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Крупные зоны нажатия и подсказки для TalkBack",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.accessibilityEnhanced,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(accessibilityEnhanced = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Классический вид чата",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Вернуть прежний пустой экран и оформление сообщений",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.chatClassicLook,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(chatClassicLook = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Не гасить экран во время работы",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Экран остаётся включённым, пока агент выполняет шаги задачи",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.keepScreenOnWhileRunning,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(keepScreenOnWhileRunning = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Enter отправляет сообщение",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.sendOnEnter) {
+                            "Enter отправляет запрос, Shift+Enter переносит строку"
+                        } else {
+                            "Enter переносит строку, отправка по кнопке со стрелкой"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.sendOnEnter,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(sendOnEnter = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            val notificationsPermissionGranted = remember(context, permissionRefreshTick) {
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Уведомления о завершении задач",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = when {
+                            !appSettings.notifyOnCompletion -> "Уведомления выключены"
+                            !notificationsPermissionGranted ->
+                                "Включены, но разрешение не выдано: уведомления не придут"
+                            else -> "Системное уведомление, если приложение свёрнуто или требуется подтверждение"
+                        },
+                        color = if (appSettings.notifyOnCompletion && !notificationsPermissionGranted) {
+                            StatusWarning
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.notifyOnCompletion,
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val hasPermission = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (!hasPermission) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    return@Switch
+                                }
+                            }
+                            viewModel.updateSettings(appSettings.copy(notifyOnCompletion = true))
+                        } else {
+                            viewModel.updateSettings(appSettings.copy(notifyOnCompletion = false))
+                        }
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Терминальный фон",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Символы кода и терминала мягко парят на фоне главного экрана",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.terminalAmbientEnabled,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(terminalAmbientEnabled = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Подсказки сценариев",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Отображать быстрые сценарии над полем ввода",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.showPromptSuggestions,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(showPromptSuggestions = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Подсказки после ответа",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Контекстные чипы под последним ответом. По умолчанию выключены.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.showFollowUpSuggestions,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(showFollowUpSuggestions = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            if (appSettings.showPromptSuggestions) {
+                SettingsDivider()
+                CustomSuggestionsManager(
+                    customSuggestions = appSettings.customPromptSuggestions,
+                    onAddSuggestion = { newSuggestion ->
+                        val updated = mergeUniqueSuggestion(
+                            existing = appSettings.customPromptSuggestions,
+                            candidate = newSuggestion
+                        )
+                        if (updated.size == appSettings.customPromptSuggestions.size) {
+                            Toast.makeText(context, "Такой сценарий уже добавлен", Toast.LENGTH_SHORT).show()
+                        } else {
+                            viewModel.updateSettings(appSettings.copy(customPromptSuggestions = updated))
+                        }
+                    },
+                    onRemoveSuggestion = { indexToRemove ->
+                        val updated = appSettings.customPromptSuggestions.toMutableList().apply {
+                            if (indexToRemove in indices) removeAt(indexToRemove)
+                        }
+                        viewModel.updateSettings(appSettings.copy(customPromptSuggestions = updated))
+                    }
+                )
+            }
+        }
+
+        TtsSettingsCard(viewModel = viewModel, appSettings = appSettings)
+
+        VibrationSettingsCard(viewModel = viewModel, appSettings = appSettings)
+
+    }
+}
+@Composable
+private fun ApiQuickGuideCard() {
+    var isExpanded by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = MotionTokens.spatialFast(),
+        label = "guide_chevron"
+    )
+    val context = LocalContext.current
+
+    Surface(
+        shape = RunnerShapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RunnerShapes.small)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Key,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Где взять API-ключ и как настроить?",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Простая инструкция и ссылки",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Icon(
+                    imageVector = RunnerIcons.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(rotation)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = MotionTokens.expandSectionEnter(),
+                exit = MotionTokens.expandSectionExit()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                        thickness = 0.8.dp
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Что такое API-ключ?",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = TypeScale.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Ключ доступа к API провайдера. Runner отправляет запросы напрямую: без посредников и общей очереди.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption,
+                        lineHeight = 17.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Public,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Где взять ключ:",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = TypeScale.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // 1. Google Gemini
+                    Surface(
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "1. Google Gemini (Бесплатно)",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = TypeScale.label,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                TextButton(
+                                    onClick = { openExternalUrl(context, "https://aistudio.google.com/app/apikey") },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Получить ключ", fontSize = TypeScale.caption)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = RunnerIcons.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Перейдите в Google AI Studio, войдите через Google и нажмите «Create API key». Бесплатных лимитов хватает с запасом для большинства задач.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = TypeScale.caption,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+
+                    // 2. Groq
+                    Surface(
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "2. Groq (Ультрабыстро и бесплатно)",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = TypeScale.label,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                TextButton(
+                                    onClick = { openExternalUrl(context, "https://console.groq.com/keys") },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Получить ключ", fontSize = TypeScale.caption)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = RunnerIcons.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Отличный вариант для быстрого старта: молниеносные открытые модели (Llama 3.3, Qwen) без оплаты.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = TypeScale.caption,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+
+                    // 3. OpenRouter
+                    Surface(
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "3. OpenRouter (Сотни моделей)",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = TypeScale.label,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                TextButton(
+                                    onClick = { openExternalUrl(context, "https://openrouter.ai/keys") },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Получить ключ", fontSize = TypeScale.caption)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = RunnerIcons.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Один ключ OpenRouter открывает доступ ко многим моделям: Claude, GPT, DeepSeek, Llama. У некоторых есть бесплатная версия с суффиксом :free.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = TypeScale.caption,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Что делать дальше:",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = TypeScale.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "1. Скопируйте полученный ключ.\n" +
+                               "2. Выберите нужного провайдера в списке ниже (например, Gemini или Groq).\n" +
+                               "3. Вставьте ключ в поле «API-ключ» и нажмите «Сделать активным».\n" +
+                               "4. Готово! Агент начнёт отвечать в чате через настроенную модель.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProvidersList(
+    viewModel: MainViewModel,
+    onEdit: (String) -> Unit
+) {
+    val providers by viewModel.providers.collectAsState()
+    val activeProviderId by viewModel.activeProviderId.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        ApiQuickGuideCard()
+
+        SettingsGroup {
+            providers.forEachIndexed { index, provider ->
+                if (index > 0) SettingsDivider()
+                val providerLogo = remember(provider.id, provider.name, provider.baseUrl) {
+                    ProviderLogos.forProvider(provider.id, provider.name, provider.baseUrl)
+                }
+                val providerMonogram = remember(provider.name, provider.baseUrl) {
+                    ProviderLogos.monogramFor(providerName = provider.name, baseUrl = provider.baseUrl)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEdit(provider.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RunnerShapes.small)
+                            .background(
+                                if (provider.id == activeProviderId) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .border(
+                                BorderStroke(
+                                    1.dp,
+                                    if (provider.id == activeProviderId) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                ),
+                                RunnerShapes.small
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BrandLogoOrMonogram(
+                            logo = providerLogo,
+                            monogram = providerMonogram,
+                            tint = if (provider.id == activeProviderId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = 16.dp,
+                            fontSize = 10.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = provider.name,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = TypeScale.body,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = formatModelName(provider.activeModel),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = TypeScale.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (provider.id == activeProviderId) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RunnerShapes.tiny)
+                                .background(StatusSuccess.copy(alpha = 0.12f))
+                                .border(BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.25f)), RunnerShapes.tiny)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "Активен",
+                                color = StatusSuccess,
+                                fontSize = TypeScale.caption,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else if (provider.apiKey.isBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RunnerShapes.tiny)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .border(
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                    RunnerShapes.tiny
+                                )
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "Не настроен",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = TypeScale.caption
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = RunnerIcons.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
+        // Кнопка в стиле карточек списка: та же ширина, фон и рамка.
+        // Голая строка без фона терялась в пустоте под списком.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RunnerShapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    ),
+                    RunnerShapes.medium
+                )
+                .clickable {
+                    val id = "custom_${System.currentTimeMillis()}"
+                    viewModel.saveProvider(
+                        Provider(id = id, name = "Новый провайдер", baseUrl = "")
+                    )
+                    onEdit(id)
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = RunnerIcons.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Добавить провайдера",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Готовые пресеты",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = TypeScale.caption,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 2.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProviderStore.PRESETS.forEach { preset ->
+                val alreadyAdded = providers.any { it.baseUrl == preset.baseUrl || it.id == preset.id }
+                Box(
+                    modifier = Modifier
+                        .clip(RunnerShapes.small)
+                        .background(
+                            if (alreadyAdded) MaterialTheme.colorScheme.surfaceContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .border(
+                            BorderStroke(
+                                1.dp,
+                                if (alreadyAdded) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            ),
+                            RunnerShapes.small
+                        )
+                        .clickable {
+                            // Пресет уже есть в списке - открываем его,
+                            // а не плодим второй провайдер с тем же адресом.
+                            val existing = providers.firstOrNull {
+                                it.baseUrl == preset.baseUrl || it.id == preset.id
+                            }
+                            if (existing != null) {
+                                onEdit(existing.id)
+                                return@clickable
+                            }
+                            viewModel.saveProvider(preset.copy(apiKey = ""))
+                            onEdit(preset.id)
+                        }
+                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = preset.name,
+                        color = if (alreadyAdded) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        fontSize = TypeScale.caption,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentBehaviorSettings(viewModel: MainViewModel) {
+    val appSettings by viewModel.settings.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup {
+            InstructionProfilesField(
+                viewModel = viewModel,
+                appSettings = appSettings
+            )
+
+            SettingsDivider()
+
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Температура",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingSlider(
+                    value = appSettings.temperature,
+                    onValueChange = {
+                        // Округляем до десятых: 0.1 в float даёт хвост вида 0.30000000000000004
+                        viewModel.updateSettings(
+                            appSettings.copy(temperature = (it * 10).roundToInt() / 10f)
+                        )
+                    },
+                    valueRange = AppSettings.TEMPERATURE_RANGE,
+                    steps = 14,
+                    valueLabel = { String.format(Locale.US, "%.1f", it) },
+                    endDecimals = 1
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Ниже: предсказуемее. Выше: креативнее.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Лимит шагов",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingSlider(
+                    value = appSettings.maxSteps.toFloat(),
+                    onValueChange = {
+                        viewModel.updateSettings(appSettings.copy(maxSteps = it.roundToInt()))
+                    },
+                    valueRange = AppSettings.STEPS_RANGE.first.toFloat()..
+                            AppSettings.STEPS_RANGE.last.toFloat(),
+                    // 12 значений = 11 интервалов, в терминах слайдера это steps = 10
+                    steps = AppSettings.STEPS_RANGE.last - AppSettings.STEPS_RANGE.first - 1,
+                    valueLabel = { PluralUtils.steps(it.roundToInt()) },
+                    endDecimals = 0
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.STEPS_PRESETS.map { it to "$it" },
+                    selected = appSettings.maxSteps,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(maxSteps = it)) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Сколько раз модель может вызвать инструменты в одной задаче.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Лимит токенов на ответ",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.MAX_OUTPUT_TOKENS_PRESETS.map { limit ->
+                        limit to if (limit == 0) "Авто" else "${limit / 1024}K"
+                    },
+                    selected = appSettings.maxOutputTokens,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(maxOutputTokens = it)) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (appSettings.maxOutputTokens == 0) {
+                        "Ограничение выключено: длина ответа определяется провайдером."
+                    } else {
+                        "Максимум ${appSettings.maxOutputTokens} токенов в одном ответе модели (max_tokens)."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Лимит токенов на задачу",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.MAX_TASK_TOKENS_PRESETS.map { limit ->
+                        limit to if (limit == 0) "Авто" else "${limit / 1000}K"
+                    },
+                    selected = appSettings.maxTaskTokens,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(maxTaskTokens = it)) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (appSettings.maxTaskTokens == 0) {
+                        "Суммарный расход токенов не ограничен."
+                    } else {
+                        "Если шаги задачи суммарно превысят ${appSettings.maxTaskTokens} токенов, агент остановится для защиты баланса."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            // Бюджет контекста: сколько истории реально уходит в запрос.
+            // Старые реплики отбрасываются целиком, вместе с ответами инструментов.
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Бюджет контекста",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Сколько истории диалога уходит в запрос. Старые шаги отбрасываются, " +
+                            "хвост и системный промпт сохраняются.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.CONTEXT_BUDGET_PRESETS.map { budget ->
+                        budget to when {
+                            budget >= 1_000_000 -> "${budget / 1_000_000}M"
+                            else -> "${budget / 1000}K"
+                        }
+                    },
+                    selected = appSettings.contextBudgetChars,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(contextBudgetChars = it)) }
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Планирование шагов",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.planningEnabled) {
+                            "Модель сначала составляет план, исполнение после подтверждения"
+                        } else {
+                            "Выключено: агент выполняет задачу сразу"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.planningEnabled,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(planningEnabled = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun AgentWorkspaceSettings(viewModel: MainViewModel) {
+    val appSettings by viewModel.settings.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup {
+            WorkingDirField(
+                currentDir = appSettings.defaultWorkingDir,
+                autoApprove = appSettings.autoApproveInWorkingDir,
+                onDirChange = { viewModel.updateSettings(appSettings.copy(defaultWorkingDir = it)) },
+                onAutoApproveChange = { viewModel.updateSettings(appSettings.copy(autoApproveInWorkingDir = it)) }
+            )
+        }
+    }
+}
+@Composable
+private fun AgentToolsSettings(viewModel: MainViewModel, onNavigate: (SettingsRoute) -> Unit) {
+    val appSettings by viewModel.settings.collectAsState()
+    var showShellNoConfirmWarning by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var rootStatus by remember { mutableStateOf(RootChecker.lastStatus) }
+    var rootChecking by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        SettingsGroup {
+            // Главный переключатель подтверждений. Выключение снимает диалог
+            // для всех опасных действий, поэтому рядом предупреждение, а не
+            // тихий тумблер.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Спрашивать перед опасными действиями",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.confirmDangerous) {
+                            "Удаление, запись, shell и запуск ждут подтверждения"
+                        } else {
+                            "Не спрашивает вообще: всё выполняется сразу"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.confirmDangerous,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(confirmDangerous = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (!appSettings.confirmDangerous) {
+                Surface(
+                    color = StatusWarning.copy(alpha = 0.12f),
+                    shape = RunnerShapes.small,
+                    border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(11.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Warning,
+                            contentDescription = null,
+                            tint = StatusWarning,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(9.dp))
+                        Text(
+                            text = "Агент будет удалять и перезаписывать файлы, выполнять команды " +
+                                    "оболочки и запускать приложения без вопросов. Удаление и " +
+                                    "перемещение уходят в журнал и их можно вернуть, а перезапись, " +
+                                    "копирование и команды отменить нечем.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = TypeScale.caption,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+
+            SettingsDivider()
+
+            // Режим «только чтение»: жёсткая блокировка вместо подтверждений.
+            // Нужен, когда агент работает с недоверенными файлами или на модели,
+            // которая обучается на промптах, - тогда менять данные нельзя вообще.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Только чтение",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.readOnlyMode) {
+                            "Агент только читает и анализирует: действия запрещены"
+                        } else {
+                            "Выключено: агент может менять файлы"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.readOnlyMode,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(readOnlyMode = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.readOnlyMode) {
+                Text(
+                    text = "Удаление, запись, перемещение, архивы, shell, буфер и запуск " +
+                            "приложений будут отклоняться без диалога. Чтение, поиск и " +
+                            "аналитика работают как обычно.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            SettingsDivider()
+
+            // Сухой прогон: сначала показать, что будет сделано, и только потом
+            // делать. Стоит второго прогона, поэтому включается осознанно.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Сначала сухой прогон",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.dryRunFirst) {
+                            "Рискованные задачи агент сначала только описывает"
+                        } else {
+                            "Выключено: агент выполняет задачу сразу"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.dryRunFirst,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(dryRunFirst = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.dryRunFirst) {
+                Text(
+                    text = "Агент прочитает и посчитает, но ничего не изменит, а затем " +
+                            "предложит выполнить задачу. Касается только задач, меняющих " +
+                            "данные: прогон удваивает расход запросов к провайдеру.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            SettingsDivider()
+
+            // Экономия лимита токенов. Схемы всех инструментов уходят в каждом
+            // запросе, поэтому набор можно сузить до нужного.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Объявлять только нужные инструменты",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.pruneTools) {
+                            "Набор сужается по плану, остальное подключается по ходу"
+                        } else {
+                            "Выключено: в каждом запросе уходят все схемы"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.pruneTools,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(pruneTools = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.pruneTools) {
+                Text(
+                    text = "Схемы инструментов занимают заметную часть запроса, поэтому " +
+                            "их список сужается до чтения и того, что назвал утверждённый " +
+                            "план. Если понадобится что-то ещё, агент подключит это сам. " +
+                            "Без плана список не сужается, иначе инструмента может " +
+                            "не оказаться в нужный момент.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Спрашивать каждый шаг",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.confirmEveryStep) {
+                            "Спрашивать каждый шаг"
+                        } else {
+                            "Только опасные действия"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.confirmEveryStep,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(confirmEveryStep = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.confirmEveryStep) {
+                Text(
+                    text = "Безопасные чтение и поиск тоже будут ждать подтверждения.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            if (appSettings.approvedOperationSignatures.isNotEmpty()) {
+                SettingsDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Запомненные разрешения",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = TypeScale.body
+                        )
+                        Text(
+                            text = "Действий без повторного подтверждения: " +
+                                    appSettings.approvedOperationSignatures.size,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = TypeScale.caption
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.updateSettings(
+                                appSettings.copy(approvedOperationSignatures = emptySet())
+                            )
+                        }
+                    ) {
+                        Text(
+                            text = "Забыть",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = TypeScale.label
+                        )
+                    }
+                }
+            }
+
+            SettingsDivider()
+
+            // Файловые инструменты заперты в /storage/emulated/0, а sh -c эту
+            // песочницу обходит. По умолчанию обход выключен: команды вроде
+            // df -h и ls /sdcard работают, а /data, /system и /proc - нет.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shell вне памяти",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.shellOutsideStorage) {
+                            "Командам доступны любые пути"
+                        } else {
+                            "Только внутри /storage/emulated/0"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.shellOutsideStorage,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(shellOutsideStorage = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.shellOutsideStorage) {
+                Text(
+                    text = "Команды shell смогут читать системные разделы и данные других приложений. " +
+                            "Включайте только для конкретной задачи.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            SettingsDivider()
+
+            // Root - не «ещё один доступ», а принципиально другой уровень риска:
+            // su обходит и песочницу путей, и права приложения, и именно так
+            // произошёл инцидент со стиранием данных. Поэтому отдельный тумблер
+            // и постоянная защита: pm clear, uninstall, wipe, mkfs и dd на
+            // устройство запрещены даже при включённом root.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Root-команды (su)",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.allowRootShell) {
+                            "Каждое su-действие выполняется после подтверждения"
+                        } else {
+                            "Команды с su отклоняются"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.allowRootShell,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(allowRootShell = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.allowRootShell) {
+                Text(
+                    text = "Команды с su получат права суперпользователя и смогут менять систему. " +
+                            "Катастрофические команды (pm clear, uninstall, wipe, mkfs, запись на диск) " +
+                            "заблокированы навсегда и при этом тумблере. Выключайте, когда доступ не нужен.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Статус root: $rootStatus",
+                        color = when {
+                            rootStatus.contains("uid=0") -> StatusSuccess
+                            rootStatus != "не проверялся" -> StatusWarning
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontSize = TypeScale.caption
+                    )
+                    Text(
+                        text = "Проверка запускает su -c id. Root-менеджер может показать запрос.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.micro
+                    )
+                }
+                TextButton(
+                    enabled = !rootChecking,
+                    onClick = {
+                        rootChecking = true
+                        scope.launch {
+                            rootStatus = RootChecker.check()
+                            rootChecking = false
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (rootChecking) "Проверяю…" else "Проверить root",
+                        fontSize = TypeScale.caption
+                    )
+                }
+            }
+
+            SettingsDivider()
+
+            // Shell без подтверждения: отдельный тумблер, чтобы можно было
+            // доверять командам, но оставить вопросы для удаления и записи.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shell без подтверждения",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = if (appSettings.shellNoConfirm) {
+                            "Команды выполняются сразу"
+                        } else {
+                            "Каждая команда спрашивает разрешение"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.shellNoConfirm,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            showShellNoConfirmWarning = true
+                        } else {
+                            viewModel.updateSettings(
+                                appSettings.copy(shellNoConfirm = false)
+                            )
+                        }
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            if (appSettings.shellNoConfirm) {
+                Text(
+                    text = "Команды shell запускаются сразу, без шторки подтверждения. " +
+                            "Абсолютные запреты (pm clear, удаление данных приложений), root-гейт, " +
+                            "режим «только чтение» и сухой прогон остаются. Включайте только " +
+                            "если понимаете риск.",
+                    color = StatusWarning,
+                    fontSize = TypeScale.caption,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            SettingsDivider()
+
+            // Журнал: что агент пытался выполнить в shell и чем это закончилось.
+            // Нужен, чтобы разбирать инциденты по фактам, а не по памяти модели.
+            SettingsRow(
+                label = "Журнал команд",
+                value = "выполненные и отклонённые",
+                onClick = { onNavigate(SettingsRoute.ShellLog) },
+                icon = RunnerIcons.Terminal
+            )
+        }
+
+        BridgeSettings(viewModel, appSettings)
+
+        WebSearchSettings(viewModel, appSettings)
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+
+    if (showShellNoConfirmWarning) {
+        AlertDialog(
+            onDismissRequest = { showShellNoConfirmWarning = false },
+            title = { Text("Выполнять shell без подтверждения?") },
+            text = {
+                Text(
+                    "Все shell-команды будут запускаться сразу. Запреты вроде pm clear " +
+                            "и удаления данных приложений, root-команды, режим «только чтение» " +
+                            "и сухой прогон остаются. Включайте, только если понимаете риск."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateSettings(appSettings.copy(shellNoConfirm = true))
+                        showShellNoConfirmWarning = false
+                    }
+                ) {
+                    Text("Включить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShellNoConfirmWarning = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Мосты в Termux и Shizuku. Это отдельный уровень доступа: команды уходят
+ * не в песочницу Android, а в полноценное окружение Termux.
+ */
+@Composable
+private fun BridgeSettings(
+    viewModel: MainViewModel,
+    appSettings: AppSettings
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var bridgeRefreshTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                bridgeRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val termuxInstalled = remember(context, bridgeRefreshTick) { TermuxBridge.isInstalled(context) }
+    val termuxPermission = remember(context, bridgeRefreshTick) { TermuxBridge.hasRunCommandPermission(context) }
+    val termuxStatusText = remember(context, bridgeRefreshTick) { TermuxBridge.status(context) }
+    val shizukuInstalled = remember(context, bridgeRefreshTick) { ShizukuBridge.isInstalled(context) }
+    var showTermuxWarning by remember { mutableStateOf(false) }
+    var showShizukuWarning by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var termuxTesting by remember { mutableStateOf(false) }
+    var shizukuTesting by remember { mutableStateOf(false) }
+
+    fun launchPackage(packageName: String) {
+        try {
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } else {
+                Toast.makeText(context, "Приложение не найдено", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(context, "Не удалось открыть приложение", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    SettingsGroup("Мосты и доступ") {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Termux-мост",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = termuxStatusText,
+                        color = if (termuxInstalled && termuxPermission) {
+                            StatusSuccess
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.termuxEnabled,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            showTermuxWarning = true
+                        } else {
+                            viewModel.updateSettings(
+                                appSettings.copy(
+                                    termuxEnabled = false,
+                                    shizukuEnabled = false
+                                )
+                            )
+                        }
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Даёт pkg, apt, python, ffmpeg и настоящий bash. Нужен Termux " +
+                        "с F-Droid или GitHub, allow-external-apps=true в termux.properties " +
+                        "и разрешение Runner «Run commands in Termux environment».",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                lineHeight = 16.sp
+            )
+            if (appSettings.termuxEnabled) {
+                Text(
+                    text = "Команды Termux могут ставить пакеты и менять файлы Termux " +
+                            "и общей памяти. Абсолютные запреты и защита данных приложений " +
+                            "всё равно действуют.",
+                    color = StatusWarning,
+                    fontSize = TypeScale.caption,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    enabled = !termuxTesting,
+                    onClick = {
+                        termuxTesting = true
+                        scope.launch {
+                            val result = TermuxBridge.run(
+                                context,
+                                "echo RUNNER_TERMUX_OK",
+                                timeoutSeconds = 15
+                            )
+                            termuxTesting = false
+                            Toast.makeText(
+                                context,
+                                if (result.contains("RUNNER_TERMUX_OK")) {
+                                    "Termux-мост работает"
+                                } else {
+                                    result.take(400)
+                                },
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (termuxTesting) "Проверяю…" else "Проверить",
+                        fontSize = TypeScale.label
+                    )
+                }
+                if (termuxInstalled) {
+                    TextButton(onClick = { launchPackage(TermuxBridge.TERMUX_PACKAGE) }) {
+                        Text("Открыть Termux", fontSize = TypeScale.label)
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${context.packageName}")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Откройте настройки приложения вручную",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text("Разрешения Runner", fontSize = TypeScale.label)
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shizuku-мост",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (shizukuInstalled) {
+                            "Shizuku установлен, работает через rish в Termux"
+                        } else {
+                            "Shizuku не установлен"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.shizukuEnabled,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            showShizukuWarning = true
+                        } else {
+                            viewModel.updateSettings(
+                                appSettings.copy(shizukuEnabled = false)
+                            )
+                        }
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "ADB-команды: pm, am, settings, cmd. Нужны Shizuku, Termux-мост " +
+                        "и настроенный rish в домашней папке Termux.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                lineHeight = 16.sp
+            )
+            if (appSettings.shizukuEnabled) {
+                Text(
+                    text = "Команды выполняются с ADB-правами и могут менять системные " +
+                            "настройки и приложения. Включайте только для конкретной задачи.",
+                    color = StatusWarning,
+                    fontSize = TypeScale.caption,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    enabled = !shizukuTesting,
+                    onClick = {
+                        shizukuTesting = true
+                        scope.launch {
+                            val result = ShizukuBridge.run(
+                                context,
+                                "id",
+                                timeoutSeconds = 20,
+                                termuxEnabled = true
+                            )
+                            shizukuTesting = false
+                            Toast.makeText(
+                                context,
+                                if (result.contains("uid=")) {
+                                    "Shizuku-мост работает"
+                                } else {
+                                    result.take(400)
+                                },
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (shizukuTesting) "Проверяю…" else "Проверить",
+                        fontSize = TypeScale.label
+                    )
+                }
+                if (shizukuInstalled) {
+                    TextButton(onClick = { launchPackage(ShizukuBridge.SHIZUKU_PACKAGE) }) {
+                        Text("Открыть Shizuku", fontSize = TypeScale.label)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTermuxWarning) {
+        AlertDialog(
+            onDismissRequest = { showTermuxWarning = false },
+            title = { Text("Включить Termux-мост?") },
+            text = {
+                Text(
+                    "Runner сможет выполнять команды в окружении Termux: pkg, apt, python, " +
+                            "ffmpeg. Это не песочница Android, поэтому команды видят пакеты " +
+                            "и файлы Termux. Нужны Termux с F-Droid или GitHub, " +
+                            "allow-external-apps=true и разрешение Runner " +
+                            "«Run commands in Termux environment»."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateSettings(appSettings.copy(termuxEnabled = true))
+                        showTermuxWarning = false
+                    }
+                ) {
+                    Text("Включить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTermuxWarning = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
+    if (showShizukuWarning) {
+        AlertDialog(
+            onDismissRequest = { showShizukuWarning = false },
+            title = { Text("Включить Shizuku-мост?") },
+            text = {
+                Text(
+                    "Команды будут выполняться с ADB-правами через Shizuku и rish. " +
+                            "Нужны установленный Shizuku, Termux-мост и настроенный rish " +
+                            "в Termux. Это даёт pm, am, settings и cmd."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateSettings(
+                            appSettings.copy(
+                                shizukuEnabled = true,
+                                termuxEnabled = true
+                            )
+                        )
+                        showShizukuWarning = false
+                    }
+                ) {
+                    Text("Включить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShizukuWarning = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Настройка веб-поиска. Без ключа работает DuckDuckGo; ключ Tavily делает
+ * результаты стабильнее. Ключ хранится в зашифрованном виде.
+ */
+@Composable
+private fun WebSearchSettings(
+    viewModel: MainViewModel,
+    appSettings: AppSettings
+) {
+    var keyDraft by remember(appSettings.webSearchApiKey) {
+        mutableStateOf(appSettings.webSearchApiKey)
+    }
+    var keyVisible by remember { mutableStateOf(false) }
+    val hasChanges = keyDraft.trim() != appSettings.webSearchApiKey
+
+    SettingsGroup("Веб-поиск") {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = RunnerIcons.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Поиск в интернете",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Агент ищет и читает страницы в интернете. " +
+                        "Без настройки используется DuckDuckGo. Ключ Tavily (1000 запросов " +
+                        "в месяц бесплатно) делает выдачу стабильнее.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                lineHeight = 16.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = keyDraft,
+                onValueChange = { keyDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Ключ Tavily (необязательно)", fontSize = TypeScale.label) },
+                placeholder = { Text("tvly-…", fontSize = TypeScale.label) },
+                singleLine = true,
+                visualTransformation = if (keyVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                trailingIcon = {
+                    IconButton(onClick = { keyVisible = !keyVisible }) {
+                        Icon(
+                            imageVector = if (keyVisible) {
+                                RunnerIcons.VisibilityOff
+                            } else {
+                                RunnerIcons.Visibility
+                            },
+                            contentDescription = if (keyVisible) "Скрыть ключ" else "Показать ключ",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                },
+                shape = RunnerShapes.small
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Ключ шифруется на устройстве и никуда не уходит.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    modifier = Modifier.weight(1f)
+                )
+                if (appSettings.webSearchApiKey.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            keyDraft = ""
+                            viewModel.updateSettings(
+                                appSettings.copy(webSearchApiKey = "")
+                            )
+                        }
+                    ) {
+                        Text(
+                            text = "Убрать",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = TypeScale.label
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        viewModel.updateSettings(
+                            appSettings.copy(webSearchApiKey = keyDraft.trim())
+                        )
+                    },
+                    enabled = hasChanges
+                ) {
+                    Text("Сохранить", fontSize = TypeScale.label)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Журнал обратимых операций: что в нём лежит, сколько хранить и как откатить.
+ *
+ * Раздел появился вместе с обратимым удалением, а затем в него добавились
+ * перемещения: у них файлы не теряются, но разложенное агентом по папкам
+ * руками уже не собрать. Срок хранения - обещание, которое должно где-то
+ * проверяться, а размер нужно видеть: иначе корзина тихо занимает память,
+ * которую пользователь считает свободной.
+ */
+@Composable
+private fun TrashSettings(viewModel: MainViewModel, onNavigate: (SettingsRoute) -> Unit) {
+    val trash by viewModel.trashState.collectAsState()
+    val appSettings by viewModel.settings.collectAsState()
+    var confirmEmpty by remember { mutableStateOf(false) }
+
+    // Содержимое корзины меняется только действиями пользователя, поэтому
+    // читаем его при входе на экран, а не держим в постоянном наблюдателе.
+    LaunchedEffect(Unit) { viewModel.refreshTrash() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            color = StatusWarning.copy(alpha = 0.10f),
+            shape = RunnerShapes.small,
+            border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.30f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(modifier = Modifier.padding(11.dp), verticalAlignment = Alignment.Top) {
+                Icon(
+                    imageVector = RunnerIcons.Warning,
+                    contentDescription = null,
+                    tint = StatusWarning,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = "Удаление и перемещение обратимы. Удалённое занимает место, " +
+                            "пока его не вернут или не очистят; перемещённое просто лежит " +
+                            "на новом месте.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+
+        SettingsGroup {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = RunnerIcons.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Корзина",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = when {
+                        trash.loading -> "Читаю журнал…"
+                        trash.count == 0 ->
+                            "Пусто. Здесь будут появляться удалённое, перемещённое и перезаписанное."
+                        else -> buildString {
+                            append("Удалено: ${trash.deletions.size}")
+                            if (trash.totalBytes > 0) {
+                                append(" (")
+                                append(ToolDispatcher.formatFileSize(trash.totalBytes))
+                                append(")")
+                            }
+                            append(" · Перемещено: ${trash.moves.size}")
+                            if (trash.overwrites.isNotEmpty()) {
+                                append(" · Перезаписано: ${trash.overwrites.size}")
+                            }
+                        }
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    lineHeight = 16.sp
+                )
+            }
+
+            SettingsDivider()
+
+            SettingsRow(
+                label = "Список записей",
+                value = if (trash.count == 0) {
+                    "пусто"
+                } else {
+                    PluralUtils.pluralize(trash.count, "запись", "записи", "записей")
+                },
+                onClick = { onNavigate(SettingsRoute.Trash) },
+                icon = RunnerIcons.Undo
+            )
+
+            SettingsDivider()
+
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Хранить записи",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.TRASH_RETENTION_PRESETS.map { days ->
+                        days to if (days == 0) "Всегда" else "$days д"
+                    },
+                    selected = appSettings.trashRetentionDays,
+                    onSelect = { days ->
+                        viewModel.updateSettings(appSettings.copy(trashRetentionDays = days))
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "По истечении срока записи исчезают при следующем запуске. " +
+                            "Удалённое и перезаписанное стирается безвозвратно, " +
+                            "а перемещённое теряет возможность откатить.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+
+            SettingsDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = { viewModel.restoreAllFromTrash() },
+                    enabled = trash.count > 0,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Undo,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Вернуть всё", fontSize = TypeScale.label)
+                }
+                TextButton(
+                    onClick = { confirmEmpty = true },
+                    enabled = trash.count > 0,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Очистить",
+                        fontSize = TypeScale.label,
+                        color = if (trash.count > 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // Очистка корзины - единственное безвозвратное действие в приложении,
+    // поэтому спрашиваем подтверждение, а не делаем по одному тапу.
+    if (confirmEmpty) {
+        AlertDialog(
+            onDismissRequest = { confirmEmpty = false },
+            title = { Text("Очистить корзину?") },
+            text = {
+                Text(
+                    "Удалённое и старые версии перезаписанных файлов будут стёрты навсегда, " +
+                            "вернуть их больше не получится. " +
+                            "Сейчас в корзине ${PluralUtils.files(trash.deletedFileCount)} " +
+                            "общим размером ${ToolDispatcher.formatFileSize(trash.totalBytes)}.\n\n" +
+                            "Файлы, которые агент переместил, останутся на своих новых " +
+                            "местах, но откатить эти перемещения станет нельзя."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmEmpty = false
+                        viewModel.emptyTrash()
+                    }
+                ) {
+                    Text("Удалить навсегда", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEmpty = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Список записей журнала: что именно удалено и перемещено, когда и откуда,
+ * с возможностью вернуть по одной.
+ *
+ * Раньше в настройках был только счётчик - по нему нельзя понять, что лежит
+ * в корзине, а значит и решить, возвращать ли.
+ */
+@Composable
+private fun TrashListScreen(viewModel: MainViewModel) {
+    val trash by viewModel.trashState.collectAsState()
+    var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmRestoreAll by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { viewModel.refreshTrash() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        when {
+            trash.loading -> Text(
+                text = "Читаю журнал…",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.label
+            )
+
+            trash.count == 0 -> Text(
+                text = "Журнал пуст. Удалённое, перемещённое и перезаписанное будет появляться здесь.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.label,
+                lineHeight = 18.sp
+            )
+
+            else -> {
+                Text(
+                    text = buildString {
+                        append("Удалено: ${trash.deletions.size}")
+                        if (trash.totalBytes > 0) {
+                            append(" (")
+                            append(ToolDispatcher.formatFileSize(trash.totalBytes))
+                            append(")")
+                        }
+                        append(" · Перемещено: ${trash.moves.size}")
+                        if (trash.overwrites.isNotEmpty()) {
+                            append(" · Перезаписано: ${trash.overwrites.size}")
+                        }
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+
+                SettingsGroup {
+                    trash.entries.forEachIndexed { index, entry ->
+                        if (index > 0) SettingsDivider()
+                        TrashEntryRow(entry) { viewModel.restoreFromTrash(entry.id) }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = { confirmRestoreAll = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Вернуть всё", fontSize = TypeScale.label)
+                    }
+                    TextButton(
+                        onClick = { confirmEmpty = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Очистить",
+                            fontSize = TypeScale.label,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+
+    if (confirmRestoreAll) {
+        AlertDialog(
+            onDismissRequest = { confirmRestoreAll = false },
+            title = { Text("Вернуть всё?") },
+            text = {
+                Text(
+                    "Удалённое вернётся на исходные места, перемещённое отправится обратно туда, " +
+                            "откуда его взяли, а файлы с перезаписью получат обратно прежнее " +
+                            "содержимое. Если место занято, файл получит новое имя."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRestoreAll = false
+                        viewModel.restoreAllFromTrash()
+                    }
+                ) {
+                    Text("Вернуть")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestoreAll = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (confirmEmpty) {
+        AlertDialog(
+            onDismissRequest = { confirmEmpty = false },
+            title = { Text("Очистить журнал?") },
+            text = {
+                Text(
+                    "Удалённое и старые версии перезаписанных файлов будут стёрты " +
+                            "навсегда, вернуть их больше не получится. Перемещённые файлы " +
+                            "останутся на новых местах, но откатить эти перемещения станет нельзя."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmEmpty = false
+                        viewModel.emptyTrash()
+                    }
+                ) {
+                    Text("Удалить навсегда", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEmpty = false }) { Text("Отмена") }
+            }
+        )
+    }
+}
+
+/**
+ * Журнал shell-команд: что агент пытался выполнить и чем это закончилось.
+ *
+ * Появился после инцидента со стиранием данных приложений: разбираться было
+ * нечем - выполненные команды нигде не сохранялись. Показывает и отказы:
+ * попытка опасной команды - такой же факт, как её выполнение.
+ */
+@Composable
+private fun ShellLogScreen() {
+    val context = LocalContext.current
+    // Читаем при входе и по кнопке обновления: изменения приходят от действий
+    // агента, а наблюдателя за файлом в проекте нет.
+    var entries by remember { mutableStateOf(ShellLog.read(context)) }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Что агент пытался выполнить в shell и чем это закончилось. " +
+                    "Хранятся последние 100 записей; файл не покидает устройство.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = TypeScale.caption,
+            lineHeight = 17.sp
+        )
+
+        if (entries.isEmpty()) {
+            Text(
+                text = "Журнал пуст.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.label
+            )
+        } else {
+            SettingsGroup {
+                entries.forEach { entry ->
+                    Text(
+                        text = entry,
+                        color = if (entry.contains("ОТКАЗ")) {
+                            StatusWarning
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        fontSize = TypeScale.caption,
+                        lineHeight = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = { entries = ShellLog.read(context) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Обновить", fontSize = TypeScale.label)
+                }
+                TextButton(
+                    onClick = { confirmClear = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Очистить",
+                        fontSize = TypeScale.label,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить журнал?") },
+            text = {
+                Text(
+                    "Записи о командах будут стёрты. Это только следы выполнения: " +
+                            "сами операции и корзина не затрагиваются."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        ShellLog.clear(context)
+                        entries = emptyList()
+                    }
+                ) {
+                    Text("Очистить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
+            }
+        )
+    }
+}
+
+/** Одна запись журнала: вид операции, имя объекта, когда и откуда. */
+@Composable
+private fun TrashEntryRow(entry: TrashStore.TrashEntry, onRestore: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = when (entry.kind) {
+                    TrashStore.EntryKind.MOVE -> "ПЕРЕМЕЩЕНИЕ"
+                    TrashStore.EntryKind.OVERWRITE -> "ПЕРЕЗАПИСЬ"
+                    TrashStore.EntryKind.DELETE -> "УДАЛЕНИЕ"
+                },
+                color = if (entry.isMove) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                fontSize = TypeScale.micro,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.4.sp
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = trashEntryTitle(entry),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.label,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = trashEntrySubtitle(entry),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(onClick = onRestore) {
+            Text("Вернуть", fontSize = TypeScale.label)
+        }
+    }
+}
+
+private fun trashEntryTitle(entry: TrashStore.TrashEntry): String =
+    if (entry.items.size == 1) {
+        entry.items.first().name
+    } else {
+        PluralUtils.pluralize(entry.items.size, "объект", "объекта", "объектов")
+    }
+
+private fun trashEntrySubtitle(entry: TrashStore.TrashEntry): String {
+    val first = entry.items.firstOrNull() ?: return TrashStore.formatDate(entry.at)
+    val date = TrashStore.formatDate(entry.at)
+
+    if (entry.isOverwrite) {
+        return if (entry.items.size == 1) {
+            "$date · версия до перезаписи · ${folderOf(first.originalPath)}"
+        } else {
+            "$date · старые версии файлов"
+        }
+    }
+    if (!entry.isMove) {
+        return if (entry.items.size == 1) {
+            "$date · из ${folderOf(first.originalPath)}"
+        } else {
+            "$date · из разных папок"
+        }
+    }
+    return if (entry.items.size == 1) {
+        "$date · ${folderOf(first.originalPath)} → ${folderOf(first.currentPath)}"
+    } else {
+        "$date · разложено по папкам"
+    }
+}
+
+/** Папка пути без java.io.File: нужен только текст до последнего слэша. */
+private fun folderOf(path: String): String {
+    val cut = path.lastIndexOf('/')
+    if (cut <= 0) return path
+    return path.substring(0, cut)
+}
+
+/**
+ * Профили системных инструкций: переключение между пресетами («Краткий», «Подробный», «Осторожный»)
+ * в 1 тап, редактирование инструкций и создание собственных профилей.
+ */
+@Composable
+private fun InstructionProfilesField(
+    viewModel: MainViewModel,
+    appSettings: AppSettings
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var newProfileTitle by remember { mutableStateOf("") }
+    var newProfileInstructions by remember { mutableStateOf("") }
+
+    val activeProfile = appSettings.instructionProfiles.firstOrNull { it.id == appSettings.activeInstructionProfileId }
+        ?: appSettings.instructionProfiles.firstOrNull()
+        ?: AppSettings.DEFAULT_PROFILES.first()
+
+    Column(modifier = Modifier.padding(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "Профили инструкций",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "Быстрое переключение поведения агента",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+            if (activeProfile.instructions.isNotBlank()) {
+                TextButton(
+                    onClick = { viewModel.updateActiveProfileInstructions("") },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Очистить",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.label
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Ряд профилей: чипы пресетов и кнопка создания
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            appSettings.instructionProfiles.forEach { profile ->
+                val isSelected = profile.id == appSettings.activeInstructionProfileId
+                val border = if (isSelected) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                }
+                val bgColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                }
+                val textColor = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+
+                Surface(
+                    shape = RunnerShapes.large,
+                    color = bgColor,
+                    border = border,
+                    modifier = Modifier.bounceClick { viewModel.selectInstructionProfile(profile.id) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = profile.title,
+                            fontSize = TypeScale.label,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = textColor
+                        )
+                        if (!profile.isBuiltIn && isSelected) {
+                            Icon(
+                                imageVector = RunnerIcons.Close,
+                                contentDescription = "Удалить профиль",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { viewModel.deleteInstructionProfile(profile.id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Кнопка "+ Новый"
+            Surface(
+                shape = RunnerShapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.bounceClick { showCreateDialog = true }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Add,
+                        contentDescription = "Новый профиль",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Новый",
+                        fontSize = TypeScale.label,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Поле ввода инструкций активного профиля
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RunnerShapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    RunnerShapes.small
+                )
+        ) {
+            BasicTextField(
+                value = activeProfile.instructions,
+                onValueChange = { viewModel.updateActiveProfileInstructions(it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 96.dp)
+                    .padding(12.dp),
+                textStyle = TextStyle(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label,
+                    lineHeight = 19.sp
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    if (activeProfile.instructions.isEmpty()) {
+                        Text(
+                            text = when (activeProfile.id) {
+                                "standard" -> "Без дополнительных инструкций. Задайте свои правила, если нужно…"
+                                "brief" -> "Отвечает коротко и по делу, без вступлений…"
+                                "detailed" -> "Объясняет шаги и ход рассуждений…"
+                                "cautious" -> "Переспрашивает перед действиями…"
+                                else -> "Инструкции для профиля «${activeProfile.title}»…"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            fontSize = TypeScale.label,
+                            lineHeight = 19.sp
+                        )
+                    }
+                    innerTextField()
+                }
+            )
+        }
+    }
+
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showCreateDialog = false
+                newProfileTitle = ""
+                newProfileInstructions = ""
+            },
+            title = { Text("Новый профиль инструкций") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newProfileTitle,
+                        onValueChange = { newProfileTitle = it },
+                        label = { Text("Название профиля") },
+                        placeholder = { Text("Например: Кодинг / Переводчик / Эксперт") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newProfileInstructions,
+                        onValueChange = { newProfileInstructions = it },
+                        label = { Text("Инструкции") },
+                        placeholder = { Text("Правила и стиль поведения агента…") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 80.dp),
+                        maxLines = 6
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newProfileTitle.isNotBlank()) {
+                            viewModel.addInstructionProfile(newProfileTitle, newProfileInstructions)
+                            showCreateDialog = false
+                            newProfileTitle = ""
+                            newProfileInstructions = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Создать")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCreateDialog = false
+                    newProfileTitle = ""
+                    newProfileInstructions = ""
+                }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TtsSettingsCard(
+    viewModel: MainViewModel,
+    appSettings: AppSettings
+) {
+    val availableVoices by viewModel.availableVoices.collectAsState()
+
+    SettingsGroup("Озвучка и речь (TTS)") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Озвучивать ответы голосом (TTS)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body
+                )
+                Text(
+                    text = if (appSettings.autoSpeakResponses) {
+                        "Агент автоматически читает ответы вслух"
+                    } else {
+                        "Озвучка только по кнопке у сообщений"
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+            Switch(
+                checked = appSettings.autoSpeakResponses,
+                onCheckedChange = {
+                    viewModel.updateSettings(appSettings.copy(autoSpeakResponses = it))
+                },
+                colors = runnerSwitchColors()
+            )
+        }
+
+        SettingsDivider()
+
+        // Скорость речи
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Скорость речи",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            SegmentedChips(
+                options = AppSettings.TTS_SPEED_PRESETS.map { speed ->
+                    speed to "${speed}x"
+                },
+                selected = appSettings.ttsSpeed,
+                onSelect = {
+                    viewModel.updateSettings(appSettings.copy(ttsSpeed = it))
+                }
+            )
+        }
+
+        SettingsDivider()
+
+        // Высота тона речи
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Высота тона речи",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            SegmentedChips(
+                options = listOf(
+                    0.8f to "Низкий",
+                    1.0f to "Обычный",
+                    1.2f to "Высокий"
+                ),
+                selected = appSettings.ttsPitch,
+                onSelect = {
+                    viewModel.updateSettings(appSettings.copy(ttsPitch = it))
+                }
+            )
+        }
+
+        // Выбор системного голоса (если доступен список)
+        if (availableVoices.isNotEmpty()) {
+            SettingsDivider()
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Голос озвучки",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isDefSelected = appSettings.ttsVoiceName.isBlank()
+                    Surface(
+                        shape = RunnerShapes.large,
+                        color = if (isDefSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = if (isDefSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.bounceClick { viewModel.updateSettings(appSettings.copy(ttsVoiceName = "")) }
+                    ) {
+                        Text(
+                            text = "По умолчанию",
+                            fontSize = TypeScale.caption,
+                            color = if (isDefSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    availableVoices.forEach { voice ->
+                        val isSelected = appSettings.ttsVoiceName == voice.name
+                        Surface(
+                            shape = RunnerShapes.large,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.bounceClick { viewModel.updateSettings(appSettings.copy(ttsVoiceName = voice.name)) }
+                        ) {
+                            Text(
+                                text = voice.displayName,
+                                fontSize = TypeScale.caption,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        // Кнопка «Прослушать пример»
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Проверить звучание",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.label
+            )
+            val previewInteractionSource = remember { MutableInteractionSource() }
+            OutlinedButton(
+                onClick = { viewModel.previewTtsVoice() },
+                interactionSource = previewInteractionSource,
+                modifier = Modifier.bounceOnPress(previewInteractionSource),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.VolumeUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Слушать пример", fontSize = TypeScale.label)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VibrationSettingsCard(
+    viewModel: MainViewModel,
+    appSettings: AppSettings
+) {
+    val context = LocalContext.current
+    SettingsGroup("Вибрация и тактильный отклик") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Тактильный отклик (вибрация)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body
+                )
+                Text(
+                    text = if (appSettings.hapticEnabled) "Вибрация включена для ключевых событий" else "Вибрация полностью отключена",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+            }
+            Switch(
+                checked = appSettings.hapticEnabled,
+                onCheckedChange = {
+                    viewModel.updateSettings(appSettings.copy(hapticEnabled = it))
+                    if (it) viewModel.testHaptic(appSettings.hapticIntensity)
+                },
+                colors = runnerSwitchColors()
+            )
+        }
+
+        SettingsDivider()
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Сила вибрации",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            SegmentedChips(
+                options = listOf(
+                    1 to "Слабая",
+                    2 to "Средняя",
+                    3 to "Сильная"
+                ),
+                selected = appSettings.hapticIntensity,
+                onSelect = {
+                    if (!appSettings.hapticEnabled) {
+                        viewModel.updateSettings(appSettings.copy(hapticEnabled = true, hapticIntensity = it))
+                    } else {
+                        viewModel.updateSettings(appSettings.copy(hapticIntensity = it))
+                    }
+                    viewModel.testHaptic(it)
+                }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            var isHapticTestRunning by remember { mutableStateOf(false) }
+            LaunchedEffect(isHapticTestRunning) {
+                if (isHapticTestRunning) {
+                    kotlinx.coroutines.delay(3000L)
+                    isHapticTestRunning = false
+                }
+            }
+            Button(
+                onClick = {
+                    if (isHapticTestRunning) {
+                        viewModel.stopHapticTest()
+                        isHapticTestRunning = false
+                    } else {
+                        if (!appSettings.hapticEnabled) {
+                            viewModel.updateSettings(appSettings.copy(hapticEnabled = true))
+                        }
+                        val hasVib = viewModel.hapticManager.hasVibrator()
+                        if (hasVib) {
+                            Toast.makeText(context, "Тест вибрации запущен (3 сек)…", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "На устройстве нет вибромотора", Toast.LENGTH_LONG).show()
+                        }
+                        viewModel.testHaptic3Seconds(appSettings.hapticIntensity)
+                        isHapticTestRunning = true
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RunnerShapes.small,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isHapticTestRunning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (isHapticTestRunning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary
+                ),
+                border = BorderStroke(0.6.dp, if (isHapticTestRunning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            ) {
+                Text(
+                    text = if (isHapticTestRunning) "Остановить тест вибрации" else "Тест вибрации (3 сек)",
+                    fontSize = TypeScale.label,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        if (appSettings.hapticEnabled) {
+            SettingsDivider()
+
+            Text(
+                text = "События для вибрации",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 4.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Отправка сообщения",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = appSettings.hapticOnSend,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(hapticOnSend = it))
+                        if (it) viewModel.testHaptic(appSettings.hapticIntensity)
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Завершение задачи",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = appSettings.hapticOnComplete,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(hapticOnComplete = it))
+                        if (it) viewModel.testHaptic(appSettings.hapticIntensity)
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Запрос подтверждения (план или операция)",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = appSettings.hapticOnConfirm,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(hapticOnConfirm = it))
+                        if (it) viewModel.testHaptic(appSettings.hapticIntensity)
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Ошибка при выполнении",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = appSettings.hapticOnError,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(hapticOnError = it))
+                        if (it) viewModel.testHaptic(appSettings.hapticIntensity)
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkingDirField(
+    currentDir: String,
+    autoApprove: Boolean,
+    onDirChange: (String) -> Unit,
+    onAutoApproveChange: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    var showManualPathDialog by remember { mutableStateOf(false) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val resolved = StoragePathUtils.uriToStoragePath(uri)
+            if (resolved != null) {
+                onDirChange(resolved)
+            } else {
+                Toast.makeText(
+                    context,
+                    "Не удалось определить путь к папке. Выберите папку в основной памяти или введите путь вручную.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    Column(modifier = Modifier.padding(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Рабочая папка проекта",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (currentDir.isNotBlank()) currentDir else "Не выбрана (/storage/emulated/0)",
+                    color = if (currentDir.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    fontFamily = if (currentDir.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (currentDir.isNotBlank()) {
+                IconButton(
+                    onClick = { onDirChange("") },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Close,
+                        contentDescription = "Сбросить папку",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { folderPickerLauncher.launch(null) },
+                modifier = Modifier.weight(1f),
+                shape = RunnerShapes.small,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Обзор…",
+                    fontSize = TypeScale.label,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showManualPathDialog = true },
+                modifier = Modifier.weight(1f),
+                shape = RunnerShapes.small,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Ввести путь",
+                    fontSize = TypeScale.label,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Агент считает эту папку корневой для проекта: относительные пути резолвятся от неё, а команды shell выполняются внутри неё.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = TypeScale.caption
+        )
+
+        if (currentDir.isNotBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RunnerShapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Автономный режим в папке",
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Не запрашивать подтверждения на операции внутри этой папки",
+                        fontSize = TypeScale.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoApprove,
+                    onCheckedChange = onAutoApproveChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+        }
+    }
+
+    if (showManualPathDialog) {
+        var manualPath by remember { mutableStateOf(currentDir) }
+        AlertDialog(
+            onDismissRequest = { showManualPathDialog = false },
+            title = {
+                Text(
+                    text = "Путь к рабочей папке",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Укажите путь внутри /storage/emulated/0",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.label
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = manualPath,
+                        onValueChange = { manualPath = it },
+                        singleLine = true,
+                        placeholder = { Text("/storage/emulated/0/Projects/MyApp", fontSize = TypeScale.caption) },
+                        textStyle = TextStyle(fontSize = TypeScale.label, fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDirChange(manualPath.trim())
+                        showManualPathDialog = false
+                    }
+                ) {
+                    Text("Сохранить", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualPathDialog = false }) {
+                    Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RunnerShapes.large
+        )
+    }
+}
+
+/**
+ * Компактный сегментный переключатель: равные сегменты, выбранный залит
+ * сплошным primary с текстом onPrimary. Раньше активный отличался только
+ * тонкой рамкой и оттенком 14% - на свету было не понять, что включено.
+ */
+@Composable
+private fun <T> SegmentedChips(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    isEnabled: (T) -> Boolean = { true }
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val active = value == selected
+            val enabled = isEnabled(value)
+            val shape = RunnerShapes.small
+
+            // Перетекание цвета вместо рывка: переключатель читается как один
+            // контрол, а не как набор независимых кнопок
+            val background by animateColorAsState(
+                targetValue = when {
+                    !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f)
+                    active -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                },
+                animationSpec = MotionTokens.effectsFast(),
+                label = "segment_background"
+            )
+            val labelColor by animateColorAsState(
+                targetValue = when {
+                    !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    active -> MaterialTheme.colorScheme.onPrimary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = MotionTokens.effectsFast(),
+                label = "segment_label"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = when {
+                    !enabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+                    active -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                },
+                animationSpec = MotionTokens.effectsFast(),
+                label = "segment_border"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = accessibleMinHeight())
+                    .clip(shape)
+                    .background(background)
+                    .border(BorderStroke(1.dp, borderColor), shape)
+                    .clickable(enabled = enabled) { onSelect(value) }
+                    .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = labelColor,
+                    fontSize = TypeScale.caption,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Единый слайдер настроек: трек 3dp с засечками по шагам, бегунок 14dp
+ * с кольцом цвета фона, снизу - границы диапазона и текущее значение по центру.
+ *
+ * Раньше температура и лимит шагов выглядели по-разному (гладкая полоска против
+ * засечек, значение сбоку против подписи снизу), хотя это один и тот же контрол.
+ */
+@Composable
+private fun SettingSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    valueLabel: (Float) -> String,
+    endDecimals: Int = 0
+) {
+    val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
+    val intervals = (steps + 1).coerceAtLeast(1)
+    val stepSize = span / intervals
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val thumbSize = 14.dp
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+
+    fun snap(raw: Float): Float {
+        val clamped = raw.coerceIn(valueRange.start, valueRange.endInclusive)
+        val snapped = valueRange.start +
+                Math.round((clamped - valueRange.start) / stepSize) * stepSize
+        return snapped.coerceIn(valueRange.start, valueRange.endInclusive)
+    }
+
+    fun formatEnd(edge: Float): String =
+        String.format(Locale.US, "%.${endDecimals}f", edge)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .pointerInput(valueRange, steps) {
+                    val trackWidth = size.width.toFloat().coerceAtLeast(1f)
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        currentOnValueChange(
+                            snap(valueRange.start + (down.position.x / trackWidth) * span)
+                        )
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (!change.pressed) break
+                            currentOnValueChange(
+                                snap(valueRange.start + (change.position.x / trackWidth) * span)
+                            )
+                            change.consume()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val availableWidth = maxWidth - thumbSize
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            )
+
+            Box(
+                modifier = Modifier
+                    .width(availableWidth * fraction + thumbSize / 2)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+
+            // Засечки по шагам: для больших диапазонов прореживаем, чтобы не сливались
+            val tickStep = when {
+                intervals > 60 -> 10
+                intervals > 30 -> 5
+                else -> 1
+            }
+            for (index in 0..intervals) {
+                if (index % tickStep != 0 && index != intervals) continue
+                val tickFraction = index.toFloat() / intervals
+                val isPassed = tickFraction <= fraction + 0.001f
+                val isMajor = index == 0 || index == intervals || index % (tickStep * 2) == 0
+                Box(
+                    modifier = Modifier
+                        .offset(x = availableWidth * tickFraction + (thumbSize - 2.dp) / 2)
+                        .size(width = 2.dp, height = if (isMajor) 9.dp else 5.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(
+                            if (isPassed) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            }
+                        )
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset(x = availableWidth * fraction)
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatEnd(valueRange.start),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = valueLabel(value),
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = TypeScale.caption,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = formatEnd(valueRange.endInclusive),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+/**
+ * Маскирует значения секретов (Authorization, *-Secret, *-Key, *-Token) символами •
+ * Сохраняет длину 1-в-1, чтобы курсор и редактирование работали без искажения смещений.
+ */
+private class SecretHeadersVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val original = text.text
+        if (original.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+
+        val masked = buildString {
+            val lines = original.split("\n")
+            lines.forEachIndexed { lineIndex, line ->
+                if (lineIndex > 0) append("\n")
+
+                val colonIndex = line.indexOf(':')
+                if (colonIndex > 0) {
+                    val keyPart = line.substring(0, colonIndex)
+                    if (isSecretHeaderName(keyPart)) {
+                        append(keyPart)
+                        append(':')
+                        val valuePart = line.substring(colonIndex + 1)
+                        var inQuotes = false
+                        var quoteStart = -1
+                        var quoteEnd = -1
+                        val firstNonSpace = valuePart.indexOfFirst { !it.isWhitespace() }
+                        if (firstNonSpace >= 0 && valuePart[firstNonSpace] == '"') {
+                            val lastQuote = valuePart.lastIndexOf('"')
+                            if (lastQuote > firstNonSpace) {
+                                inQuotes = true
+                                quoteStart = firstNonSpace
+                                quoteEnd = lastQuote
+                            }
+                        }
+
+                        if (inQuotes) {
+                            for (i in valuePart.indices) {
+                                if (i <= quoteStart || i >= quoteEnd || valuePart[i].isWhitespace()) {
+                                    append(valuePart[i])
+                                } else {
+                                    append('•')
+                                }
+                            }
+                        } else {
+                            for (ch in valuePart) {
+                                if (ch.isWhitespace()) {
+                                    append(ch)
+                                } else {
+                                    append('•')
+                                }
+                            }
+                        }
+                    } else {
+                        append(line)
+                    }
+                } else {
+                    append(line)
+                }
+            }
+        }
+
+        return TransformedText(AnnotatedString(masked), OffsetMapping.Identity)
+    }
+
+    private fun isSecretHeaderName(name: String): Boolean {
+        val clean = name.trim().removeSurrounding("\"").lowercase()
+        return clean == "authorization" ||
+                clean.endsWith("-secret") || clean.endsWith("_secret") || clean == "secret" ||
+                clean.endsWith("-key") || clean.endsWith("_key") || clean == "key" ||
+                clean.endsWith("-token") || clean.endsWith("_token") || clean == "token"
+    }
+}
+
+@Composable
+private fun AccessSettings(
+    viewModel: MainViewModel,
+    onOpenStorageSettings: () -> Unit,
+    onOpenAppSettings: () -> Unit = {}
+) {
+    val hasStorage by viewModel.hasStoragePermission.collectAsState()
+    val hasAudio by viewModel.hasAudioPermission.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // 1. Файлы и память
+        SettingsGroup("Файлы и память") {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (hasStorage) {
+                            RunnerIcons.CheckCircle
+                        } else {
+                            RunnerIcons.Error
+                        },
+                        contentDescription = null,
+                        tint = if (hasStorage) StatusSuccess else StatusWarning,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (hasStorage) "Доступ ко всем файлам выдан" else "Доступ к файлам не выдан",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Нужен, чтобы агент читал, перемещал и анализировал файлы. " +
+                            "Включите «Доступ ко всем файлам» на системном экране.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.label,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        onOpenStorageSettings()
+                        viewModel.checkAllPermissions()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RunnerShapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text(
+                        text = "Настройки доступа к памяти",
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        // 3. Микрофон и голос
+        SettingsGroup("Голосовой ввод (микрофон)") {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (hasAudio) {
+                            RunnerIcons.CheckCircle
+                        } else {
+                            RunnerIcons.Error
+                        },
+                        contentDescription = null,
+                        tint = if (hasAudio) StatusSuccess else StatusWarning,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (hasAudio) "Доступ к микрофону выдан" else "Доступ к микрофону не выдан",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Нужен для распознавания голосовых команд и диктовки сообщений через кнопку микрофона.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.label,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        onOpenAppSettings()
+                        viewModel.checkAllPermissions()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RunnerShapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text(
+                        text = "Открыть настройки разрешений",
+                        fontSize = TypeScale.label,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SettingsGroup(
+    title: String? = null,
+    badgeText: String? = null,
+    badgeColor: Color = MaterialTheme.colorScheme.primary,
+    badgeContainerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+    titleIcon: ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column {
+        if (title != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = Spacing.xs, bottom = Spacing.sm)
+            ) {
+                if (titleIcon != null) {
+                    Icon(
+                        imageVector = titleIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(Spacing.xs))
+                }
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
+                    modifier = Modifier.semantics { heading() }
+                )
+                if (badgeText != null) {
+                    Spacer(modifier = Modifier.width(Spacing.sm))
+                    Surface(
+                        shape = RunnerShapes.tiny,
+                        color = badgeContainerColor,
+                        border = BorderStroke(0.5.dp, badgeColor.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = badgeColor,
+                            fontSize = TypeScale.micro,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(
+                                horizontal = Spacing.xs + 2.dp,
+                                vertical = 2.dp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(
+                0.6.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            ),
+            shape = RunnerShapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    mono: Boolean = false,
+    valueColor: Color = Color.Unspecified,
+    icon: ImageVector? = null
+) {
+    val resolvedValueColor = if (valueColor != Color.Unspecified) valueColor else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .clickable { onClick() }
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RunnerShapes.small)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                    .border(
+                        BorderStroke(
+                            0.6.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        ),
+                        RunnerShapes.small
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(Spacing.md))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body
+            )
+            Spacer(modifier = Modifier.height(Spacing.xxs))
+            Text(
+                text = value,
+                color = resolvedValueColor,
+                fontSize = TypeScale.caption,
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = RunnerIcons.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.5.dp)
+}
+
+/**
+ * Статус проверки связи + триггер в одном виджете: тап по плашке запускает
+ * проверку заново. Состояния: ожидание (приглашение), тест (спиннер),
+ * результат (цветной бейдж - успех/доступен/ошибка вроде 403).
+ */
+@Composable
+private fun ConnectionStatusWidget(
+    isTesting: Boolean,
+    result: ConnectionTestResult?,
+    onCheck: () -> Unit
+) {
+    val diagnosis = remember(result) { ConnectionDiagnosis.of(result) }
+    val errorColor = MaterialTheme.colorScheme.error
+    val bg = when {
+        isTesting -> MaterialTheme.colorScheme.surfaceContainerHighest
+        result == null -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+        result.isSuccess -> StatusSuccess.copy(alpha = 0.12f)
+        result.isReachable -> StatusWarning.copy(alpha = 0.12f)
+        else -> errorColor.copy(alpha = 0.12f)
+    }
+    val border = when {
+        isTesting -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        result == null -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+        result.isSuccess -> StatusSuccess.copy(alpha = 0.35f)
+        result.isReachable -> StatusWarning.copy(alpha = 0.35f)
+        else -> errorColor.copy(alpha = 0.35f)
+    }
+    val accent = when {
+        isTesting -> MaterialTheme.colorScheme.outline
+        result == null -> MaterialTheme.colorScheme.primary
+        result.isSuccess -> StatusSuccess
+        result.isReachable -> StatusWarning
+        else -> errorColor
+    }
+    val shape = RunnerShapes.small
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(BorderStroke(1.dp, border), shape)
+            .clickable(enabled = !isTesting) { onCheck() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            when {
+                isTesting -> CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                result == null -> Icon(
+                    imageVector = RunnerIcons.NetworkCheck,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp)
+                )
+
+                else -> Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        isTesting -> "Проверка…"
+                        result == null -> "Проверить соединение"
+                        result.isSuccess -> result.message
+                        else -> diagnosis?.title ?: result.message
+                    },
+                    color = if (result == null && !isTesting) MaterialTheme.colorScheme.onSurface else accent,
+                    fontSize = TypeScale.label,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!isTesting && result == null) {
+                    Text(
+                        text = "Нажмите, чтобы запустить проверку соединения",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                } else if (!isTesting && diagnosis != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = diagnosis.detail,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+
+            if (!isTesting) {
+                Icon(
+                    imageVector = RunnerIcons.Refresh,
+                    contentDescription = if (result == null) null else "Проверить заново",
+                    tint = accent.copy(alpha = 0.75f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+internal fun isValidHttpUrl(value: String): Boolean {
+    val trimmed = value.trim()
+    if (trimmed.isBlank()) return false
+    return try {
+        val uri = URI(trimmed)
+        val scheme = uri.scheme?.lowercase()
+        (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+    } catch (e: Exception) {
+        false
+    }
+}
+
+internal fun isPersistableReverseProxyUrl(value: String): Boolean {
+    val trimmed = value.trim()
+    return trimmed.isEmpty() || isValidHttpUrl(trimmed)
+}
+
+internal fun mergeUniqueSuggestion(existing: List<String>, candidate: String): List<String> {
+    val clean = candidate.trim()
+    if (clean.isEmpty()) return existing
+    val normalizedExisting = existing.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+    if (clean.lowercase(Locale.ROOT) in normalizedExisting) return existing
+    return existing + clean
+}
+
+private fun readClipboard(context: Context): String {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+    val clip = manager.primaryClip ?: return ""
+    if (clip.itemCount <= 0) return ""
+    return clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+}
+
+@Composable
+private fun runnerSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+)
+
+@Composable
+private fun ThemeSettingsContent(
+    themeConfig: ThemeConfig,
+    onModeChange: (AppThemeMode) -> Unit,
+    onSourceChange: (ColorSource) -> Unit,
+    onSeedColorChange: (Int) -> Unit,
+    onAmoledChange: (Boolean) -> Unit
+) {
+    var showColorPicker by remember { mutableStateOf(false) }
+    val isDynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    Column(modifier = Modifier.padding(14.dp)) {
+        // 1. Режим: Системная / Светлая / Тёмная
+        Text(
+            text = "Режим",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = TypeScale.body,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        SegmentedChips(
+            options = listOf(
+                AppThemeMode.SYSTEM to "Системная",
+                AppThemeMode.LIGHT to "Светлая",
+                AppThemeMode.DARK to "Тёмная"
+            ),
+            selected = themeConfig.themeMode,
+            onSelect = onModeChange
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 2. Источник цвета: Обои / Свой цвет
+        Text(
+            text = "Источник цвета",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = TypeScale.body,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        SegmentedChips(
+            options = listOf(
+                ColorSource.DYNAMIC to "Обои",
+                ColorSource.CUSTOM to "Свой цвет"
+            ),
+            // Без Android 12+ «Обои» недоступны - показываем выбранным «Свой цвет».
+            selected = if (isDynamicAvailable) themeConfig.colorSource else ColorSource.CUSTOM,
+            onSelect = onSourceChange,
+            isEnabled = { it != ColorSource.DYNAMIC || isDynamicAvailable }
+        )
+
+        if (!isDynamicAvailable) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "«Обои» недоступны: требуется Android 12+",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption
+            )
+        }
+
+        // 3. Палитра из 10-12 цветов + кастомный пикер
+        if (themeConfig.colorSource == ColorSource.CUSTOM || !isDynamicAvailable) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Палитра акцента",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.label,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val presets = ThemeConfig.PRESET_COLORS
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    presets.take(6).forEach { colorInt ->
+                        ColorCircle(
+                            colorInt = colorInt,
+                            isSelected = themeConfig.colorSource == ColorSource.CUSTOM && themeConfig.customSeedColor == colorInt,
+                            onClick = { onSeedColorChange(colorInt) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    presets.drop(6).take(5).forEach { colorInt ->
+                        ColorCircle(
+                            colorInt = colorInt,
+                            isSelected = themeConfig.colorSource == ColorSource.CUSTOM && themeConfig.customSeedColor == colorInt,
+                            onClick = { onSeedColorChange(colorInt) }
+                        )
+                    }
+                    // Кнопка кастомного пикера (плюс / палитра)
+                    val isCustomPickerActive = themeConfig.colorSource == ColorSource.CUSTOM &&
+                            !presets.contains(themeConfig.customSeedColor)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isCustomPickerActive) Color(themeConfig.customSeedColor)
+                                else MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
+                            .border(
+                                BorderStroke(
+                                    if (isCustomPickerActive) 2.dp else 1.dp,
+                                    if (isCustomPickerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                CircleShape
+                            )
+                            .clickable { showColorPicker = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Add,
+                            contentDescription = "Выбрать свой цвет",
+                            tint = if (isCustomPickerActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsDivider()
+
+    // 4. Тумблер «AMOLED чёрный»
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "AMOLED чёрный",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.body
+            )
+            Text(
+                text = "В тёмной теме чистый чёрный фон (#000000)",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption
+            )
+        }
+        Switch(
+            checked = themeConfig.isAmoled,
+            onCheckedChange = onAmoledChange,
+            colors = runnerSwitchColors()
+        )
+    }
+
+    if (showColorPicker) {
+        CustomColorPickerDialog(
+            initialColor = themeConfig.customSeedColor,
+            onDismiss = { showColorPicker = false },
+            onApply = {
+                onSeedColorChange(it)
+                showColorPicker = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ColorCircle(
+    colorInt: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val color = Color(colorInt)
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                BorderStroke(
+                    if (isSelected) 2.5.dp else 1.dp,
+                    if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Black.copy(alpha = 0.2f)
+                ),
+                CircleShape
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (isSelected) {
+            Icon(
+                imageVector = RunnerIcons.Check,
+                contentDescription = null,
+                tint = if (isColorDark(colorInt)) Color.White else Color.Black,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+private fun isColorDark(colorInt: Int): Boolean {
+    val r = (colorInt shr 16) and 0xFF
+    val g = (colorInt shr 8) and 0xFF
+    val b = colorInt and 0xFF
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 128
+}
+
+/**
+ * Интерактивная полоса цветовой гаммы (0..360 градусов) с плавным бегунком.
+ */
+@Composable
+private fun ColorSpectrumBar(
+    hue: Float,
+    onHueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val thumbSize = 22.dp
+    val hueGradient = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFFF0000), // 0 Red
+                Color(0xFFFFFF00), // 60 Yellow
+                Color(0xFF00FF00), // 120 Green
+                Color(0xFF00FFFF), // 180 Cyan
+                Color(0xFF0000FF), // 240 Blue
+                Color(0xFFFF00FF), // 300 Magenta
+                Color(0xFFFF0000)  // 360 Red
+            )
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                val trackWidth = size.width.toFloat().coerceAtLeast(1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val fraction = (down.position.x / trackWidth).coerceIn(0f, 1f)
+                    onHueChange(fraction * 360f)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        val f = (change.position.x / trackWidth).coerceIn(0f, 1f)
+                        onHueChange(f * 360f)
+                        change.consume()
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fraction = (hue / 360f).coerceIn(0f, 1f)
+        val availableWidth = maxWidth - thumbSize
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .clip(RunnerShapes.small)
+                .background(hueGradient)
+                .border(
+                    BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    RunnerShapes.small
+                )
+        )
+
+        val currentHueColor = remember(hue) {
+            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+        }
+
+        Box(
+            modifier = Modifier
+                .offset(x = availableWidth * fraction)
+                .size(thumbSize)
+                .clip(CircleShape)
+                .background(currentHueColor)
+                .border(BorderStroke(2.dp, Color.White), CircleShape)
+        )
+    }
+}
+
+/**
+ * Интерактивная полоса насыщенности (0.05f..1.0f) с живым градиентом оттенка.
+ */
+@Composable
+private fun ColorSaturationBar(
+    hue: Float,
+    saturation: Float,
+    brightness: Float,
+    onSaturationChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val thumbSize = 22.dp
+    val startColor = remember(hue, brightness) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.08f, brightness)))
+    }
+    val endColor = remember(hue, brightness) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1.0f, brightness)))
+    }
+    val satGradient = remember(startColor, endColor) {
+        Brush.horizontalGradient(listOf(startColor, endColor))
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                val trackWidth = size.width.toFloat().coerceAtLeast(1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val fraction = (down.position.x / trackWidth).coerceIn(0.08f, 1f)
+                    onSaturationChange(fraction)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        val f = (change.position.x / trackWidth).coerceIn(0.08f, 1f)
+                        onSaturationChange(f)
+                        change.consume()
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fraction = ((saturation - 0.08f) / (1f - 0.08f)).coerceIn(0f, 1f)
+        val availableWidth = maxWidth - thumbSize
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .clip(RunnerShapes.small)
+                .background(satGradient)
+                .border(
+                    BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    RunnerShapes.small
+                )
+        )
+
+        val currentSatColor = remember(hue, saturation, brightness) {
+            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
+        }
+
+        Box(
+            modifier = Modifier
+                .offset(x = availableWidth * fraction)
+                .size(thumbSize)
+                .clip(CircleShape)
+                .background(currentSatColor)
+                .border(BorderStroke(2.dp, Color.White), CircleShape)
+        )
+    }
+}
+
+/**
+ * Диалог выбора акцентного цвета через живую гамму спектра.
+ * Никакого нейрослопа: точная инструментальная палитра с бегунком и превью в реальном времени.
+ */
+@Composable
+private fun CustomColorPickerDialog(
+    initialColor: Int,
+    onDismiss: () -> Unit,
+    onApply: (Int) -> Unit
+) {
+    val hsv = remember(initialColor) {
+        val arr = FloatArray(3)
+        android.graphics.Color.colorToHSV(initialColor, arr)
+        arr
+    }
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember { mutableFloatStateOf(if (hsv[1] < 0.15f) 0.8f else hsv[1]) }
+    var brightness by remember { mutableFloatStateOf(if (hsv[2] < 0.3f) 0.9f else hsv[2]) }
+
+    val currentColorInt = remember(hue, saturation, brightness) {
+        android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+    }
+    val currentColor = remember(currentColorInt) { Color(currentColorInt) }
+    val hexCode = remember(currentColorInt) {
+        String.format("#%06X", 0xFFFFFF and currentColorInt)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Свой цвет темы",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.headline,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Живое превью акцента
+                Surface(
+                    shape = RunnerShapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(currentColor)
+                                .border(BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Акцент Runner",
+                                color = currentColor,
+                                fontSize = TypeScale.bodyLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = hexCode,
+                                color = MaterialTheme.colorScheme.outline,
+                                fontSize = TypeScale.caption,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                // Гамма оттенка (Hue Spectrum)
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Оттенок (гамма)",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = TypeScale.label,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "${hue.toInt()}°",
+                            color = MaterialTheme.colorScheme.outline,
+                            fontSize = TypeScale.caption,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    ColorSpectrumBar(
+                        hue = hue,
+                        onHueChange = { hue = it }
+                    )
+                }
+
+                // Насыщенность (Saturation)
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Насыщенность",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = TypeScale.label,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "${(saturation * 100).toInt()}%",
+                            color = MaterialTheme.colorScheme.outline,
+                            fontSize = TypeScale.caption,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    ColorSaturationBar(
+                        hue = hue,
+                        saturation = saturation,
+                        brightness = brightness,
+                        onSaturationChange = { saturation = it }
+                    )
+                }
+
+                // Быстрые пресеты для удобства
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        0xFF90CAF9.toInt(), // Ice Blue
+                        0xFF80CBC4.toInt(), // Mint
+                        0xFFFFB74D.toInt(), // Amber
+                        0xFFFF8A80.toInt(), // Coral
+                        0xFFB388FF.toInt(), // Violet
+                        0xFFA5D6A7.toInt()  // Emerald
+                    ).forEach { presetInt ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(presetInt))
+                                .border(
+                                    BorderStroke(
+                                        if (currentColorInt == presetInt) 2.dp else 0.5.dp,
+                                        if (currentColorInt == presetInt) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    CircleShape
+                                )
+                                .clickable {
+                                    val arr = FloatArray(3)
+                                    android.graphics.Color.colorToHSV(presetInt, arr)
+                                    hue = arr[0]
+                                    saturation = arr[1]
+                                    brightness = arr[2]
+                                }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(currentColorInt) }) {
+                Text("Применить", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RunnerShapes.large
+    )
+}
+
+/**
+ * Управление пользовательскими быстрыми сценариями.
+ */
+@Composable
+private fun CustomSuggestionsManager(
+    customSuggestions: List<String>,
+    onAddSuggestion: (String) -> Unit,
+    onRemoveSuggestion: (Int) -> Unit
+) {
+    var newPromptText by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = "Пользовательские сценарии",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = TypeScale.label,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+
+        if (customSuggestions.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                customSuggestions.forEachIndexed { idx, item ->
+                    Surface(
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = RunnerIcons.ChatBubble,
+                                contentDescription = null,
+                                tint = SecondaryMint,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = item,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = TypeScale.label,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = { onRemoveSuggestion(idx) },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(
+                                    imageVector = RunnerIcons.Close,
+                                    contentDescription = "Удалить сценарий",
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // Строка добавления нового сценария
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BasicTextField(
+                value = newPromptText,
+                onValueChange = { newPromptText = it },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.label
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RunnerShapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                    .border(
+                        BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        RunnerShapes.small
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                decorationBox = { innerTextField ->
+                    if (newPromptText.isEmpty()) {
+                        Text(
+                            text = "Например: Проверить заряд батареи",
+                            color = MaterialTheme.colorScheme.outline,
+                            fontSize = TypeScale.label
+                        )
+                    }
+                    innerTextField()
+                }
+            )
+
+            IconButton(
+                onClick = {
+                    val clean = newPromptText.trim()
+                    if (clean.isNotBlank()) {
+                        onAddSuggestion(clean)
+                        newPromptText = ""
+                    }
+                },
+                enabled = newPromptText.isNotBlank(),
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RunnerShapes.small)
+                    .background(
+                        if (newPromptText.isNotBlank()) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Add,
+                    contentDescription = "Добавить",
+                    tint = if (newPromptText.isNotBlank()) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
