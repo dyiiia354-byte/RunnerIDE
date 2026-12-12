@@ -37,20 +37,7 @@ jobs:
           echo "name=1.0.$N" >> "$GITHUB_OUTPUT"
           echo "tag=v1.0.$N" >> "$GITHUB_OUTPUT"
 
-      - name: Compute next version
-        id: ver
-        run: |
-          LAST_PATCH=$(git ls-remote --tags origin 'refs/tags/v1.0.*' \
-            | sed -n 's#.*refs/tags/v1\.0\.\([0-9][0-9]*\)$#\1#p' \
-            | sort -n | tail -1)
-          NEXT_PATCH=$(( ${LAST_PATCH:-0} + 1 ))
-          echo "name=1.0.${NEXT_PATCH}" >> "$GITHUB_OUTPUT"
-          echo "tag=v1.0.${NEXT_PATCH}" >> "$GITHUB_OUTPUT"
-          echo "Next version: 1.0.${NEXT_PATCH}"
 
-      # Проверяет, что gradle-wrapper.jar — официальный, а не подменённый.
-      # jar лежит в репозитории; шаг, который тянул его curl-ом с
-      # raw.githubusercontent без сверки суммы, удалён.
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
