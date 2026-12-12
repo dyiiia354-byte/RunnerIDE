@@ -439,8 +439,26 @@ internal fun extractCodeContextForPreview(
 
     val lines = code.lines()
     if (lineNumber != null && lineNumber in 1..lines.size) {
-        val startIdx = (lineNumber - 25).coerceAtLeast(0)
-        val endIdx = (lineNumber + 25).coerceAtMost(lines.lastIndex)
+        val targetIdx = lineNumber - 1
+        var startIdx = targetIdx
+        var endIdx = targetIdx
+        var totalLen = "${targetIdx + 1}: ${lines[targetIdx]}".length + 80
+        while (startIdx > 0 || endIdx < lines.lastIndex) {
+            var expanded = false
+            if (startIdx > 0) {
+                val prevLen = "${startIdx}: ${lines[startIdx - 1]}".length + 1
+                if (totalLen + prevLen <= maxChars) {
+                    startIdx--; totalLen += prevLen; expanded = true
+                }
+            }
+            if (endIdx < lines.lastIndex && (endIdx - startIdx) < 50) {
+                val nextLen = "${endIdx + 2}: ${lines[endIdx + 1]}".length + 1
+                if (totalLen + nextLen <= maxChars) {
+                    endIdx++; totalLen += nextLen; expanded = true
+                }
+            }
+            if (!expanded || (endIdx - startIdx) >= 50) break
+        }
         val snippet = buildString {
             if (startIdx > 0) appendLine("…(строки 1..$startIdx опущены)")
             for (i in startIdx..endIdx) {
