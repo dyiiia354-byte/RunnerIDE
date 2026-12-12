@@ -71,3 +71,9 @@
 ## Проверено
 
 На 2026-11-09: `compileDebugKotlin`, `testDebugUnitTest` и `assembleDebug` проходят. Поведение на живом устройстве всё ещё не проверялось.
+
+## Выполнено в 3-этапном плане развития (2026-12)
+
+- **Этап 1:** `edit_file`, `read_file_range`, параллельное выполнение read-only батчей, откат всей задачи/шага одной кнопкой, запись `copy_file` в журнал, защита от затирания изменённых файлов, суммаризация старого контекста, авто-fallback провайдеров, кольцевой индикатор контекста и оценка стоимости.
+- **Этап 2:** скиллы `SKILL.md` (`SkillsStore`, `SkillsScreen`, `/`), `ask_user`, фоновое подтверждение с экрана блокировки и восстановление прерванной задачи в Room, GitHub Device Flow OAuth + `clone`/`pull`/`push`/PR, постоянная память по темам (`MemoryStore`), rich-блоки (графики + SVG) и Артефакты, мастер Termux, HTTP/SSE MCP-клиент, Share-sheet.
+- **Этап 3:** расшивка 4 монолитов (`ToolDispatcher`, `SettingsScreen`, `MainViewModel`, `ChatScreen`) на модули <= 800 строк; включён R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) и обновлены правила ProGuard; удалена зависимость от legacy `applicationVariants.all` для готовности к AGP 9; добавлен зашифрованный экспорт/импорт настроек (`SettingsBackupManager`, AES-256-GCM + PBKDF2); добавлена локализация EN + RU с проверкой `tools/i18n_check.py` в CI, Robolectric-тесты и чек-лист тестирования на живых устройствах (`docs/DEVICE_TEST_CHECKLIST.md`).

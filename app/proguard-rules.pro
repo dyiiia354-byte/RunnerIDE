@@ -59,3 +59,26 @@
 # --- Sora Editor ---
 -keep class io.github.rosemoe.sora.** { *; }
 -dontwarn io.github.rosemoe.sora.**
+
+# --- Room / KSP annotations & entities ---
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep class * extends androidx.room.RoomDatabase$Callback { *; }
+
+# --- DataStore & MaterialKolor ---
+-keep class androidx.datastore.** { *; }
+-dontwarn androidx.datastore.**
+-dontwarn com.materialkolor.**
+
+# --- JSON models, Encrypted Backup & Locale ---
+-keep class com.runner.ide.data.SettingsBackupManager { *; }
+-keep class com.runner.ide.data.BackupPayload { *; }
+-keep class com.runner.ide.data.BackupCustomCommand { *; }
+-keep class com.runner.ide.data.BackupImportSummary { *; }
+-keep class com.runner.ide.data.AppSettings { *; }
+-keep class com.runner.ide.data.InstructionProfile { *; }
+-keep class com.runner.ide.data.Provider { *; }
+-keep class com.runner.ide.data.ModelInfo { *; }
+-keep class com.runner.ide.tools.McpServerConfig { *; }
+-keep class com.runner.ide.util.LocaleHelper { *; }
+-dontwarn org.json.**

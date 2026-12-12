@@ -72,6 +72,7 @@ import com.runner.ide.ui.theme.RunnerTheme
 import com.runner.ide.ui.theme.closeRespectingMotion
 import com.runner.ide.ui.theme.openRespectingMotion
 import com.runner.ide.util.CrashReportManager
+import com.runner.ide.util.LocaleHelper
 import kotlinx.coroutines.launch
 
 private enum class Screen {
@@ -91,6 +92,10 @@ class MainActivity : ComponentActivity() {
         if (!showingCrashDialog) {
             viewModel.checkAllPermissions()
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -1,4 +1,3 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.io.File
 import java.security.MessageDigest
 import java.util.Properties
@@ -125,10 +124,9 @@ android {
 
     buildTypes {
         release {
-            // R8 выключен сознательно: релиз с подписью выходит впервые, и
-            // ломать его минификацией в том же шаге — способ не понять, что
-            // именно сломалось. Включать отдельным коммитом и проверять на устройстве.
-            isMinifyEnabled = false
+            // Этап 3.2: R8 и сжатие ресурсов включены для релизной сборки.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -159,6 +157,13 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
         }
     }
 }
@@ -209,33 +214,12 @@ gradle.taskGraph.whenReady {
     }
 }
 
-// Базовое имя архивов: RunnerIDE-*.apk / RunnerIDE-*.aab.
-// Полное имя с версией задаётся ниже через applicationVariants.
+// AGP 9-совместимое именование артефактов через base.archivesName (без legacy variant API):
+// AGP формирует RunnerIDE-<versionName>-debug.apk и RunnerIDE-<versionName>-release.apk автоматически,
+// а generateApkSha256 динамически сканирует outputs/apk.
+val runnerAppVersionName: String = (findProperty("runnerVersionName") as? String) ?: "1.0"
 base {
-    archivesName.set("RunnerIDE")
-}
-
-// Переименование APK в RunnerIDE-<versionName>-<buildType>.apk.
-//
-// Почему legacy-путь, хотя он и устарел. Публичной замены в androidComponents
-// нет: у BuiltArtifact в gradle-api есть только геттер getOutputFile(), а у
-// VariantOutput свойства outputFileName нет вовсе — проверено разбором байткода
-// gradle-api 8.4.2 и 8.13.2. Класс BaseVariantOutputImpl жив и в 8.13.2
-// (com/android/build/gradle/internal/api/BaseVariantOutputImpl), поэтому способ
-// доживает до конца линейки 8.x.
-//
-// ВАЖНО для будущего апгрейда на AGP 9: там legacy-путь удалён, и этот блок
-// нужно заменить на трансформацию артефактов (BuiltArtifactsTransformation)
-// либо отказаться от переименования и разбирать фактическое имя из
-// outputs/apk (например, в generateApkSha256 ниже). Молчаливой поломки тут
-// быть не должно: исчезнувший класс — это ошибка компиляции, а не тихая смена имени.
-android.applicationVariants.all {
-    val buildTypeName = buildType.name
-    val variantVersion = versionName ?: "1.0"
-    outputs.all {
-        (this as BaseVariantOutputImpl).outputFileName =
-            "RunnerIDE-${variantVersion}-${buildTypeName}.apk"
-    }
+    archivesName.set("RunnerIDE-$runnerAppVersionName")
 }
 
 // Генерация <имя>.apk.sha256 после сборки (формат как у sha256sum: "<hash>  <filename>").
@@ -313,6 +297,8 @@ dependencies {
     // Testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.12.2")
+    testImplementation("androidx.test:core-ktx:1.6.1")
 
     // Debugging Compose
     debugImplementation("androidx.compose.ui:ui-tooling")

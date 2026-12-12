@@ -213,6 +213,9 @@ jobs:
           PYEOF
           echo "properties=$PROPS" >> "$GITHUB_OUTPUT"
 
+      - name: Check i18n translations (EN + RU)
+        run: python3 tools/i18n_check.py
+
       - name: Test & Build APK
         id: build
         continue-on-error: true

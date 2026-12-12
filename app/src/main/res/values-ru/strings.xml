@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Runner IDE</string>
+
+    <!-- Navigation & Workspace -->
+    <string name="nav_chat">Чат</string>
+    <string name="nav_ide">IDE</string>
+    <string name="nav_split">Раздельный экран</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_new_chat">Новый чат</string>
+    <string name="nav_skills">Скиллы</string>
+    <string name="nav_memory">Память</string>
+    <string name="nav_artifacts">Артефакты</string>
+    <string name="nav_usage">Расход и лимиты</string>
+    <string name="nav_back">Назад</string>
+    <string name="nav_close">Закрыть</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">Сохранить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_restore">Восстановить</string>
+    <string name="action_copy">Копировать</string>
+    <string name="action_share">Поделиться</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_stop">Остановить</string>
+    <string name="action_send">Отправить</string>
+    <string name="action_approve">Разрешить</string>
+    <string name="action_decline">Отклонить</string>
+    <string name="action_skip">Пропустить</string>
+    <string name="action_apply">Применить</string>
+    <string name="action_reset">Сбросить</string>
+    <string name="action_export">Экспорт</string>
+    <string name="action_import">Импорт</string>
+    <string name="action_search">Поиск</string>
+    <string name="action_refresh">Обновить</string>
+    <string name="action_add">Добавить</string>
+    <string name="action_edit">Изменить</string>
+    <string name="action_done">Готово</string>
+
+    <!-- Chat Screen -->
+    <string name="chat_input_placeholder">Спросите Runner IDE или введите / для команд…</string>
+    <string name="chat_empty_title">Готов к работе</string>
+    <string name="chat_empty_subtitle">Опишите задачу, откройте проект в IDE или введите / для запуска скилла.</string>
+    <string name="chat_read_only_badge">Только чтение</string>
+    <string name="chat_context_usage_cd">Заполнение контекстного окна: %1$d%%</string>
+    <string name="chat_compress_context">Сжать контекст</string>
+    <string name="chat_rollback_turn">Откатить шаг</string>
+    <string name="chat_rollback_all">Откатить всю задачу</string>
+    <string name="chat_copied_to_clipboard">Скопировано в буфер обмена</string>
+    <string name="chat_generating">Генерация…</string>
+    <string name="chat_thinking">Размышление…</string>
+    <string name="chat_plan_title">План выполнения</string>
+    <string name="chat_plan_approve">Запустить план</string>
+    <string name="chat_plan_decline">Отменить план</string>
+    <string name="chat_confirmation_title">Подтверждение действия</string>
+    <string name="chat_confirmation_dont_ask">Больше не спрашивать для этой операции</string>
+    <string name="chat_interrupted_title">Найдена прерванная задача</string>
+    <string name="chat_interrupted_resume">Продолжить задачу</string>
+    <string name="chat_sources_title">Источники (%1$d)</string>
+    <string name="chat_changes_title">Изменения файлов (%1$d)</string>
+
+    <!-- Settings Sections -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_search_placeholder">Поиск по настройкам…</string>
+    <string name="settings_group_ai">ИИ и провайдеры</string>
+    <string name="settings_group_agent">Агент и инструменты</string>
+    <string name="settings_group_security">Безопасность и доступы</string>
+    <string name="settings_group_appearance">Внешний вид и язык</string>
+    <string name="settings_group_data">Бэкап, данные и диагностика</string>
+    <string name="settings_providers_title">Провайдеры и API-ключи</string>
+    <string name="settings_providers_subtitle">Эндпоинты, модели и порядок авто-fallback</string>
+    <string name="settings_model_title">Модель и генерация</string>
+    <string name="settings_model_subtitle">Температура, размышления, бюджет контекста, лимиты</string>
+    <string name="settings_security_title">Безопасность и песочница</string>
+    <string name="settings_security_subtitle">Подтверждения, режим чтения, границы shell, защита экрана</string>
+    <string name="settings_ide_title">IDE и рабочая среда</string>
+    <string name="settings_ide_subtitle">Рабочая папка, мосты Termux / Shizuku, веб-поиск</string>
+    <string name="settings_appearance_title">Внешний вид и язык</string>
+    <string name="settings_appearance_subtitle">Тема, цвета Material You, масштаб текста, язык интерфейса</string>
+    <string name="settings_backup_title">Зашифрованный бэкап и данные</string>
+    <string name="settings_backup_subtitle">Экспорт и восстановление настроек, ключей, памяти и команд</string>
+    <string name="settings_trash_title">Корзина и откат</string>
+    <string name="settings_diagnostics_title">Диагностика и логи</string>
+    <string name="settings_about_title">О Runner IDE</string>
+
+    <!-- Language Switcher -->
+    <string name="settings_language_title">Язык интерфейса</string>
+    <string name="settings_language_subtitle">Переключение между русским и английским. Для применения экран пересоздастся.</string>
+    <string name="settings_language_system">Системный</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ru">Русский</string>
+
+    <!-- Encrypted Backup -->
+    <string name="backup_card_title">Зашифрованный бэкап настроек</string>
+    <string name="backup_card_desc">Упаковывает настройки, провайдеров, API-ключи, темы памяти и пользовательские команды в один файл AES-256-GCM под мастер-паролем.</string>
+    <string name="backup_export_button">Экспортировать бэкап</string>
+    <string name="backup_import_button">Импортировать бэкап</string>
+    <string name="backup_password_label">Мастер-пароль</string>
+    <string name="backup_password_confirm_label">Повторите пароль</string>
+    <string name="backup_password_hint">Минимум %1$d символов</string>
+    <string name="backup_password_mismatch">Пароли не совпадают</string>
+    <string name="backup_password_too_short">Пароль должен быть не короче %1$d символов</string>
+    <string name="backup_export_dialog_title">Защита бэкапа паролем</string>
+    <string name="backup_import_dialog_title">Введите пароль от бэкапа</string>
+    <string name="backup_export_success">Зашифрованный бэкап сохранён</string>
+    <string name="backup_import_success">Восстановлено: %1$d провайдеров, %2$d тем памяти, %3$d команд</string>
+    <string name="backup_error_prefix">Ошибка бэкапа: %1$s</string>
+
+    <!-- IDE & Git -->
+    <string name="ide_files_tab">Файлы</string>
+    <string name="ide_git_tab">Git</string>
+    <string name="ide_terminal_tab">Терминал</string>
+    <string name="ide_problems_tab">Проблемы</string>
+    <string name="ide_git_clone">Клонировать</string>
+    <string name="ide_git_pull">Pull</string>
+    <string name="ide_git_push">Push</string>
+    <string name="ide_git_commit">Коммит</string>
+    <string name="ide_git_connect_github">Подключить GitHub</string>
+
+    <!-- Skills, Memory & MCP -->
+    <string name="skills_title">Скиллы (SKILL.md)</string>
+    <string name="skills_empty">Скиллы пока не установлены</string>
+    <string name="memory_title">Постоянная память</string>
+    <string name="memory_empty">Темы памяти пока не созданы</string>
+    <string name="mcp_title">MCP-серверы</string>
+    <string name="mcp_sync_tools">Синхронизировать инструменты</string>
+
+    <!-- Status & Errors -->
+    <string name="status_connected">Подключено</string>
+    <string name="status_disconnected">Отключено</string>
+    <string name="status_loading">Загрузка…</string>
+    <string name="error_network">Ошибка сети. Проверьте подключение или прокси.</string>
+    <string name="error_no_provider">Активный ИИ-провайдер не настроен.</string>
+    <string name="error_storage_permission">Для работы с файлами требуется доступ к хранилищу.</string>
+</resources>

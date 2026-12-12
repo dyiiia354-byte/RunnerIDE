@@ -1,4 +1,137 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- App -->
     <string name="app_name">Runner IDE</string>
+
+    <!-- Navigation & Workspace -->
+    <string name="nav_chat">Chat</string>
+    <string name="nav_ide">IDE</string>
+    <string name="nav_split">Split View</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_new_chat">New chat</string>
+    <string name="nav_skills">Skills</string>
+    <string name="nav_memory">Memory</string>
+    <string name="nav_artifacts">Artifacts</string>
+    <string name="nav_usage">Usage &amp; limits</string>
+    <string name="nav_back">Back</string>
+    <string name="nav_close">Close</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_send">Send</string>
+    <string name="action_approve">Approve</string>
+    <string name="action_decline">Decline</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_export">Export</string>
+    <string name="action_import">Import</string>
+    <string name="action_search">Search</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_add">Add</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_done">Done</string>
+
+    <!-- Chat Screen -->
+    <string name="chat_input_placeholder">Ask Runner IDE or type / for commands…</string>
+    <string name="chat_empty_title">Ready to build</string>
+    <string name="chat_empty_subtitle">Describe a task, open a project in IDE, or use / to run a skill.</string>
+    <string name="chat_read_only_badge">Read-only</string>
+    <string name="chat_context_usage_cd">Context window usage: %1$d%%</string>
+    <string name="chat_compress_context">Compress context</string>
+    <string name="chat_rollback_turn">Rollback step</string>
+    <string name="chat_rollback_all">Rollback entire task</string>
+    <string name="chat_copied_to_clipboard">Copied to clipboard</string>
+    <string name="chat_generating">Generating…</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_plan_title">Execution plan</string>
+    <string name="chat_plan_approve">Run plan</string>
+    <string name="chat_plan_decline">Cancel plan</string>
+    <string name="chat_confirmation_title">Confirm action</string>
+    <string name="chat_confirmation_dont_ask">Do not ask again for this operation</string>
+    <string name="chat_interrupted_title">Interrupted task found</string>
+    <string name="chat_interrupted_resume">Resume task</string>
+    <string name="chat_sources_title">Sources (%1$d)</string>
+    <string name="chat_changes_title">File changes (%1$d)</string>
+
+    <!-- Settings Sections -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_search_placeholder">Search settings…</string>
+    <string name="settings_group_ai">AI &amp; Providers</string>
+    <string name="settings_group_agent">Agent &amp; Tools</string>
+    <string name="settings_group_security">Security &amp; Permissions</string>
+    <string name="settings_group_appearance">Appearance &amp; Language</string>
+    <string name="settings_group_data">Backup, Data &amp; Diagnostics</string>
+    <string name="settings_providers_title">Providers &amp; API keys</string>
+    <string name="settings_providers_subtitle">Manage endpoints, models, and automatic fallback order</string>
+    <string name="settings_model_title">Model &amp; generation</string>
+    <string name="settings_model_subtitle">Temperature, reasoning effort, context budget, output limits</string>
+    <string name="settings_security_title">Security &amp; sandbox</string>
+    <string name="settings_security_subtitle">Confirmations, read-only mode, shell boundaries, screen protection</string>
+    <string name="settings_ide_title">IDE &amp; workspace</string>
+    <string name="settings_ide_subtitle">Working directory, bridges (Termux / Shizuku), web search</string>
+    <string name="settings_appearance_title">Appearance &amp; language</string>
+    <string name="settings_appearance_subtitle">Theme, Material You colors, font scale, interface language</string>
+    <string name="settings_backup_title">Encrypted backup &amp; data</string>
+    <string name="settings_backup_subtitle">Export or restore settings, keys, memory, and commands</string>
+    <string name="settings_trash_title">Trash &amp; rollback</string>
+    <string name="settings_diagnostics_title">Diagnostics &amp; logs</string>
+    <string name="settings_about_title">About Runner IDE</string>
+
+    <!-- Language Switcher -->
+    <string name="settings_language_title">Interface language</string>
+    <string name="settings_language_subtitle">Switch between English and Russian. App restarts to apply.</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ru">Русский</string>
+
+    <!-- Encrypted Backup -->
+    <string name="backup_card_title">Encrypted settings backup</string>
+    <string name="backup_card_desc">Export settings, providers, API keys, memory topics, and custom commands into a single AES-256-GCM encrypted file protected by your master password.</string>
+    <string name="backup_export_button">Export encrypted backup</string>
+    <string name="backup_import_button">Import encrypted backup</string>
+    <string name="backup_password_label">Master password</string>
+    <string name="backup_password_confirm_label">Confirm password</string>
+    <string name="backup_password_hint">At least %1$d characters</string>
+    <string name="backup_password_mismatch">Passwords do not match</string>
+    <string name="backup_password_too_short">Password must be at least %1$d characters</string>
+    <string name="backup_export_dialog_title">Protect backup with password</string>
+    <string name="backup_import_dialog_title">Enter backup password</string>
+    <string name="backup_export_success">Encrypted backup saved</string>
+    <string name="backup_import_success">Restored: %1$d providers, %2$d memory topics, %3$d commands</string>
+    <string name="backup_error_prefix">Backup error: %1$s</string>
+
+    <!-- IDE & Git -->
+    <string name="ide_files_tab">Files</string>
+    <string name="ide_git_tab">Git</string>
+    <string name="ide_terminal_tab">Terminal</string>
+    <string name="ide_problems_tab">Problems</string>
+    <string name="ide_git_clone">Clone</string>
+    <string name="ide_git_pull">Pull</string>
+    <string name="ide_git_push">Push</string>
+    <string name="ide_git_commit">Commit</string>
+    <string name="ide_git_connect_github">Connect GitHub</string>
+
+    <!-- Skills, Memory & MCP -->
+    <string name="skills_title">Skills (SKILL.md)</string>
+    <string name="skills_empty">No skills installed yet</string>
+    <string name="memory_title">Persistent memory</string>
+    <string name="memory_empty">No memory topics saved yet</string>
+    <string name="mcp_title">MCP servers</string>
+    <string name="mcp_sync_tools">Sync tools</string>
+
+    <!-- Status & Errors -->
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_loading">Loading…</string>
+    <string name="error_network">Network error. Check your connection or proxy settings.</string>
+    <string name="error_no_provider">No active AI provider configured.</string>
+    <string name="error_storage_permission">Storage access is required to manage files.</string>
 </resources>
