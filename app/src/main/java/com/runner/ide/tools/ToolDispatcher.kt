@@ -1469,9 +1469,7 @@ object ToolDispatcher {
                         if (skill == null) {
                             "Скилл «$skillName» не найден или отключён."
                         } else {
-                            "Скилл «${skill.name}» (${skill.scope.label}, ${skill.filePath}):
-
-${skill.body}"
+                            "Скилл «${skill.name}» (${skill.scope.label}, ${skill.filePath}):\n\n${skill.body}"
                         }
                     }
                 }
@@ -1528,9 +1526,7 @@ ${skill.body}"
                         if (topics.isEmpty()) {
                             "Постоянная память пока пуста."
                         } else {
-                            "Сохранённые темы памяти:
-" + topics.joinToString("
-") {
+                            "Сохранённые темы памяти:\n" + topics.joinToString("\n") {
                                 "- ${it.topic} (${it.fileName}, ${it.sizeBytes} Б)"
                             }
                         }
@@ -1539,9 +1535,7 @@ ${skill.body}"
                         if (found == null) {
                             "Тема памяти «$topic» не найдена."
                         } else {
-                            "# ${found.fileName}
-
-${found.content}"
+                            "# ${found.fileName}\n\n${found.content}"
                         }
                     }
                 }

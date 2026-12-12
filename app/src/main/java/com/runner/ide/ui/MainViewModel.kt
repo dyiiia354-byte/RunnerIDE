@@ -5058,15 +5058,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val memoryContext = MemoryStore.buildMemoryPromptContext(_memoryTopics.value)
         if (memoryContext.isNotBlank()) {
-            content = content.trimEnd() + "
-
-" + memoryContext
+            content = content.trimEnd() + "\n\n" + memoryContext
         }
         val skillsCatalog = SkillsStore.buildSkillsPromptCatalog(_skills.value)
         if (skillsCatalog.isNotBlank()) {
-            content = content.trimEnd() + "
-
-" + skillsCatalog
+            content = content.trimEnd() + "\n\n" + skillsCatalog
         }
         // Пояснение к урезанному набору. Без него модель просто не знает, что
         // инструмент существует, и отвечает «не могу» вместо подключения.
