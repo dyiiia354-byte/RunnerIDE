@@ -32,12 +32,10 @@ jobs:
       - name: Compute next version
         id: ver
         run: |
-          N=$(git ls-remote --tags origin "refs/tags/v1.0.*" | sed -n "s#.*refs/tags/v1\.0\.\([0-9][0-9]*\)$#\1#p" | sort -n | tail -1)
+          N=$(git ls-remote --tags origin | grep -oE "refs/tags/v1\.0\.[0-9]+$" | awk -F. "{print \$3}" | sort -n | tail -1)
           N=$(( ${N:-0} + 1 ))
           echo "name=1.0.$N" >> "$GITHUB_OUTPUT"
           echo "tag=v1.0.$N" >> "$GITHUB_OUTPUT"
-
-
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
