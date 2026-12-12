@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,6 +50,7 @@ import com.runner.ide.ide.IdeBottomPanel
 import com.runner.ide.ide.IdeSearchResult
 import com.runner.ide.ide.IdeTab
 import com.runner.ide.ide.IdeTerminalEntry
+import com.runner.ide.ide.IdeTerminalMode
 import com.runner.ide.ide.IdeWorkspaceManager
 import com.runner.ide.ui.ChatMessage
 import com.runner.ide.ui.MessageRole
@@ -68,6 +68,7 @@ import com.runner.ide.util.StoragePathUtils
 @Composable
 fun IdeBottomDock(
     activePanel: IdeBottomPanel,
+    terminalMode: IdeTerminalMode,
     terminalEntries: List<IdeTerminalEntry>,
     terminalCwd: String,
     isRunningCommand: Boolean,
@@ -82,7 +83,9 @@ fun IdeBottomDock(
     isAiRunning: Boolean,
     aiStatus: String,
     onSelectPanel: (IdeBottomPanel) -> Unit,
+    onSelectTerminalMode: (IdeTerminalMode) -> Unit,
     onRunCommand: (String) -> Unit,
+    onStopCommand: () -> Unit,
     onClearTerminal: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenSearchResult: (IdeSearchResult) -> Unit,
@@ -168,11 +171,14 @@ fun IdeBottomDock(
             ) {
                 when (activePanel) {
                     IdeBottomPanel.TERMINAL -> IdeTerminalPanel(
+                        mode = terminalMode,
                         entries = terminalEntries,
                         cwd = terminalCwd,
                         isRunning = isRunningCommand,
                         termuxEnabled = termuxEnabled,
+                        onSelectMode = onSelectTerminalMode,
                         onRunCommand = onRunCommand,
+                        onStopCommand = onStopCommand,
                         onClear = onClearTerminal
                     )
                     IdeBottomPanel.AI_ASSISTANT -> IdeAiAssistantPanel(
@@ -255,20 +261,24 @@ private fun BottomPanelTab(
 
 @Composable
 private fun IdeTerminalPanel(
+    mode: IdeTerminalMode,
     entries: List<IdeTerminalEntry>,
     cwd: String,
     isRunning: Boolean,
     termuxEnabled: Boolean,
+    onSelectMode: (IdeTerminalMode) -> Unit,
     onRunCommand: (String) -> Unit,
+    onStopCommand: () -> Unit,
     onClear: () -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val quickCommands = remember { listOf("ls -la", "git status", "pwd", "clear") }
+    val lastOutputLen = entries.lastOrNull()?.output?.length ?: 0
 
-    LaunchedEffect(entries.size) {
+    LaunchedEffect(entries.size, lastOutputLen) {
         if (entries.isNotEmpty()) {
-            listState.animateScrollToItem(entries.lastIndex)
+            listState.scrollToItem(entries.lastIndex)
         }
     }
 
@@ -277,7 +287,7 @@ private fun IdeTerminalPanel(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
     ) {
-        // Быстрые команды и статус окружения
+        // Переключатель режима (Авто | sh | Termux) и быстрые команды
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -286,23 +296,12 @@ private fun IdeTerminalPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                shape = RunnerShapes.tiny,
-                color = if (termuxEnabled) {
-                    StatusSuccess.copy(alpha = 0.16f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-            ) {
-                Text(
-                    text = if (termuxEnabled) "Termux" else "Android sh",
-                    fontSize = 10.sp,
-                    fontFamily = RobotoMono,
-                    fontWeight = FontWeight.Medium,
-                    color = if (termuxEnabled) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            TerminalModeSegmentedControl(
+                selectedMode = mode,
+                termuxEnabled = termuxEnabled,
+                onSelectMode = onSelectMode
+            )
+
             quickCommands.forEach { cmd ->
                 Surface(
                     onClick = {
@@ -334,7 +333,7 @@ private fun IdeTerminalPanel(
             if (entries.isEmpty()) {
                 item {
                     Text(
-                        text = "Встроенный терминал Runner IDE · ${StoragePathUtils.getFolderDisplayName(cwd)}\nВведите команду ниже или нажмите ▶ в редакторе.",
+                        text = "Встроенный терминал Runner IDE · ${StoragePathUtils.getFolderDisplayName(cwd)}\nРежим: ${mode.label}. Введите команду ниже или нажмите ▶ в редакторе.",
                         fontFamily = RobotoMono,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
@@ -345,24 +344,48 @@ private fun IdeTerminalPanel(
             }
             items(entries, key = { it.id }) { entry ->
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                    Text(
-                        text = "$ ${entry.command}",
-                        fontFamily = RobotoMono,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = entry.output,
-                        fontFamily = RobotoMono,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = if (entry.isError) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "$ ${entry.command}",
+                            fontFamily = RobotoMono,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RunnerShapes.tiny,
+                            color = if (entry.usedTermux) {
+                                StatusSuccess.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        ) {
+                            Text(
+                                text = if (entry.usedTermux) "Termux" else "sh",
+                                fontFamily = RobotoMono,
+                                fontSize = 9.sp,
+                                color = if (entry.usedTermux) StatusSuccess else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
                         }
-                    )
+                    }
+                    if (entry.output.isNotEmpty() || !entry.isStreaming) {
+                        Text(
+                            text = entry.output,
+                            fontFamily = RobotoMono,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = if (entry.isError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -425,10 +448,26 @@ private fun IdeTerminalPanel(
             )
 
             if (isRunning) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    IconButton(
+                        onClick = onStopCommand,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Stop,
+                            contentDescription = "Остановить процесс",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             } else {
                 IconButton(
                     enabled = input.isNotBlank(),
@@ -443,6 +482,54 @@ private fun IdeTerminalPanel(
                         contentDescription = "Выполнить",
                         tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalModeSegmentedControl(
+    selectedMode: IdeTerminalMode,
+    termuxEnabled: Boolean,
+    onSelectMode: (IdeTerminalMode) -> Unit
+) {
+    Surface(
+        shape = RunnerShapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            IdeTerminalMode.entries.forEach { option ->
+                val selected = option == selectedMode
+                val isTermuxAccent = option == IdeTerminalMode.TERMUX && termuxEnabled
+                val bg = when {
+                    selected && isTermuxAccent -> StatusSuccess.copy(alpha = 0.22f)
+                    selected -> MaterialTheme.colorScheme.primaryContainer
+                    else -> Color.Transparent
+                }
+                val fg = when {
+                    selected && isTermuxAccent -> StatusSuccess
+                    selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Surface(
+                    onClick = { onSelectMode(option) },
+                    shape = RunnerShapes.tiny,
+                    color = bg
+                ) {
+                    Text(
+                        text = option.label,
+                        fontSize = 10.sp,
+                        fontFamily = RobotoMono,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = fg,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }

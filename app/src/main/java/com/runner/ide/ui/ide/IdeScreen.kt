@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.ide.IdeBottomPanel
+import com.runner.ide.ide.IdeDeleteConfirmation
 import com.runner.ide.ide.IdeTab
 import com.runner.ide.ide.IdeViewModel
 import com.runner.ide.ide.IdeWorkspaceManager
@@ -59,13 +62,12 @@ import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.TypeScale
 import com.runner.ide.util.StoragePathUtils
-import java.io.File
 
 /**
  * Полноценный экран Runner IDE:
- * - Проводник проекта с Git-веткой и CRUD файлов;
+ * - Проводник проекта с Git-веткой, CRUD файлов, корзиной и защитой тяжёлых папок;
  * - Многовкладочный редактор кода с подсветкой синтаксиса, нумерацией строк, Undo/Redo и Find/Replace;
- * - Встроенный терминал (Android sh + Termux) и запуск файлов / живой предпросмотр HTML/SVG;
+ * - Гибкий встроенный терминал (Авто | sh | Termux) с потоковым выводом и остановкой процесса;
  * - Встроенный AI-ассистент с контекстом открытого файла и автосинхронизацией правок агента.
  */
 @Composable
@@ -212,7 +214,7 @@ fun IdeScreen(
                         onCreateFile = { parent, name -> ideViewModel.createNewFile(parent, name) },
                         onCreateFolder = { parent, name -> ideViewModel.createNewFolder(parent, name) },
                         onRenameNode = { path, newName -> ideViewModel.renameNode(path, newName) },
-                        onDeleteNode = { ideViewModel.deleteNode(it) },
+                        onRequestDeleteNode = { ideViewModel.requestDeleteNode(it) },
                         onAskAiAboutFile = { filePath ->
                             ideViewModel.openFile(filePath, closeExplorerOnMobile = false)
                             ideViewModel.openBottomPanel(IdeBottomPanel.AI_ASSISTANT)
@@ -309,7 +311,7 @@ fun IdeScreen(
                             onCreateFile = { parent, name -> ideViewModel.createNewFile(parent, name) },
                             onCreateFolder = { parent, name -> ideViewModel.createNewFolder(parent, name) },
                             onRenameNode = { path, newName -> ideViewModel.renameNode(path, newName) },
-                            onDeleteNode = { ideViewModel.deleteNode(it) },
+                            onRequestDeleteNode = { ideViewModel.requestDeleteNode(it) },
                             onAskAiAboutFile = { filePath ->
                                 ideViewModel.openFile(filePath, closeExplorerOnMobile = true)
                                 ideViewModel.openBottomPanel(IdeBottomPanel.AI_ASSISTANT)
@@ -326,6 +328,7 @@ fun IdeScreen(
         // Нижняя док-панель (Терминал / AI / Поиск / Diff)
         IdeBottomDock(
             activePanel = ideState.activeBottomPanel,
+            terminalMode = ideState.terminalMode,
             terminalEntries = ideState.terminalEntries,
             terminalCwd = ideState.terminalCwd,
             isRunningCommand = ideState.isRunningCommand,
@@ -340,7 +343,9 @@ fun IdeScreen(
             isAiRunning = isAiRunning,
             aiStatus = aiStatus.orEmpty(),
             onSelectPanel = { ideViewModel.selectBottomPanel(it) },
+            onSelectTerminalMode = { ideViewModel.setTerminalMode(it) },
             onRunCommand = { ideViewModel.runTerminalCommand(it, appSettings) },
+            onStopCommand = { ideViewModel.stopTerminalCommand() },
             onClearTerminal = { ideViewModel.clearTerminal() },
             onSearchQueryChange = { ideViewModel.updateProjectSearchQuery(it) },
             onOpenSearchResult = { result ->
@@ -365,6 +370,16 @@ fun IdeScreen(
         )
     }
 
+    // Подтверждение удаления (локальная корзина + выбор для тяжёлых папок > 50 МБ)
+    ideState.pendingDeleteConfirmation?.let { confirmation ->
+        IdeDeleteConfirmationDialog(
+            confirmation = confirmation,
+            onMoveToTrash = { ideViewModel.confirmDeleteNode(moveToTrash = true) },
+            onDeletePermanently = { ideViewModel.confirmDeleteNode(moveToTrash = false) },
+            onDismiss = { ideViewModel.dismissDeleteConfirmation() }
+        )
+    }
+
     // Шторка выбора рабочей папки (переиспользуем существующий WorkspaceFolderSheet)
     if (showFolderSheet) {
         WorkspaceFolderSheet(
@@ -386,6 +401,69 @@ fun IdeScreen(
         WebPreviewDialog(
             source = source,
             onDismiss = { ideViewModel.dismissPreview() }
+        )
+    }
+}
+
+@Composable
+private fun IdeDeleteConfirmationDialog(
+    confirmation: IdeDeleteConfirmation,
+    onMoveToTrash: () -> Unit,
+    onDeletePermanently: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val node = confirmation.node
+    if (confirmation.isHeavyDirectory) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Удалить тяжёлую папку «${node.name}»?") },
+            text = {
+                Text(
+                    text = "Папка занимает более 50 МБ (обнаружено ${IdeWorkspaceManager.formatByteSize(confirmation.sizeBytes)}). " +
+                        "Можно переместить её в локальную корзину с возможностью восстановления или удалить с диска навсегда.",
+                    fontSize = TypeScale.body
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onMoveToTrash) {
+                        Text("В корзину")
+                    }
+                    TextButton(onClick = onDeletePermanently) {
+                        Text("Удалить навсегда", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Переместить «${node.name}» в корзину?") },
+            text = {
+                Text(
+                    text = if (node.isDirectory) {
+                        "Папка и всё её содержимое будут перемещены в локальную корзину — их можно будет восстановить."
+                    } else {
+                        "Файл будет перемещён в локальную корзину — его можно будет восстановить."
+                    },
+                    fontSize = TypeScale.body
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onMoveToTrash) {
+                    Text("В корзину", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
         )
     }
 }

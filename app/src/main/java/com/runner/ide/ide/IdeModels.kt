@@ -1,5 +1,6 @@
 package com.runner.ide.ide
 
+import com.runner.ide.data.FileChange
 import com.runner.ide.ui.components.WebPreviewSource
 
 /**
@@ -51,6 +52,49 @@ data class IdeSearchResult(
 )
 
 /**
+ * Режим маршрутизации встроенного терминала IDE.
+ */
+enum class IdeTerminalMode(val label: String) {
+    AUTO("Авто"),
+    SH("sh"),
+    TERMUX("Termux")
+}
+
+/**
+ * Фактический исполнитель команды в терминале IDE.
+ */
+enum class IdeTerminalBackend(val label: String) {
+    SH("sh"),
+    TERMUX("Termux")
+}
+
+/**
+ * Результат выбора исполнителя для команды терминала.
+ */
+data class IdeTerminalRoute(
+    val backend: IdeTerminalBackend,
+    val reason: String
+)
+
+/**
+ * Состояние диалога подтверждения удаления в проводнике.
+ */
+data class IdeDeleteConfirmation(
+    val node: IdeFileNode,
+    val sizeBytes: Long,
+    val isHeavyDirectory: Boolean
+)
+
+/**
+ * Результат файловой операции IDE (запись/удаление) с привязкой к корзине и трекеру изменений.
+ */
+data class IdeWorkspaceOperationResult(
+    val trashEntryId: String? = null,
+    val fileChange: FileChange? = null,
+    val movedToTrash: Boolean = false
+)
+
+/**
  * Запись вывода встроенного терминала IDE.
  */
 data class IdeTerminalEntry(
@@ -60,7 +104,8 @@ data class IdeTerminalEntry(
     val workingDir: String,
     val timestamp: Long = System.currentTimeMillis(),
     val isError: Boolean = false,
-    val usedTermux: Boolean = false
+    val usedTermux: Boolean = false,
+    val isStreaming: Boolean = false
 )
 
 /**
@@ -87,6 +132,7 @@ data class IdeUiState(
     val activeTabPath: String? = null,
     val showExplorer: Boolean = true,
     val activeBottomPanel: IdeBottomPanel = IdeBottomPanel.NONE,
+    val terminalMode: IdeTerminalMode = IdeTerminalMode.AUTO,
     val terminalEntries: List<IdeTerminalEntry> = emptyList(),
     val terminalHistory: List<String> = emptyList(),
     val terminalCwd: String = "",
@@ -103,7 +149,9 @@ data class IdeUiState(
     val wordWrap: Boolean = false,
     val showLineNumbers: Boolean = true,
     val statusMessage: String? = null,
-    val previewSource: WebPreviewSource? = null
+    val previewSource: WebPreviewSource? = null,
+    val pendingDeleteConfirmation: IdeDeleteConfirmation? = null,
+    val recentFileChanges: List<FileChange> = emptyList()
 ) {
     val activeTab: IdeTab?
         get() = openTabs.firstOrNull { it.path == activeTabPath }

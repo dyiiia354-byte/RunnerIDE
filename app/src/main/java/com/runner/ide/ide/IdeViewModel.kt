@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.runner.ide.data.AppSettings
+import com.runner.ide.tools.ShellLog
 import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
 import com.runner.ide.ui.components.WebPreviewSource
@@ -17,13 +18,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * ViewModel экрана Runner IDE.
  *
  * Управляет деревом файлов, открытыми вкладками с Undo/Redo, глобальным и локальным поиском,
- * встроенным терминалом (Android sh + Termux) и предпросмотром HTML/SVG.
+ * корзиной и трекингом изменений, гибким встроенным терминалом (Авто | sh | Termux с
+ * потоковым выводом и остановкой процесса) и предпросмотром HTML/SVG.
  */
 class IdeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -33,6 +37,11 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     private val terminalEntryCounter = AtomicLong(1L)
     private var searchJob: Job? = null
     private var commandJob: Job? = null
+    private var deleteMeasureJob: Job? = null
+
+    @Volatile
+    private var activeProcess: Process? = null
+    private val stopRequested = AtomicBoolean(false)
 
     /**
      * Синхронизирует корень рабочей папки IDE с выбранной рабочей папкой приложения.
@@ -151,6 +160,10 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openBottomPanel(panel: IdeBottomPanel) {
         _uiState.update { it.copy(activeBottomPanel = panel) }
+    }
+
+    fun setTerminalMode(mode: IdeTerminalMode) {
+        _uiState.update { it.copy(terminalMode = mode) }
     }
 
     fun openFile(path: String, targetLine: Int? = null, closeExplorerOnMobile: Boolean = false) {
@@ -373,15 +386,19 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         if (tab.isReadOnly) return
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                IdeWorkspaceManager.writeFileSafe(File(tab.path), tab.content)
+                IdeWorkspaceManager.writeFileWithTracking(File(tab.path), tab.content)
             }
             result.fold(
-                onSuccess = {
+                onSuccess = { op ->
                     _uiState.update { state ->
+                        val nextChanges = op.fileChange?.let { change ->
+                            (state.recentFileChanges + change).takeLast(MAX_RECENT_FILE_CHANGES)
+                        } ?: state.recentFileChanges
                         state.copy(
                             openTabs = state.openTabs.map {
                                 if (it.path == path) it.copy(savedContent = tab.content) else it
                             },
+                            recentFileChanges = nextChanges,
                             statusMessage = "Сохранено: ${tab.name}"
                         )
                     }
@@ -407,12 +424,14 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             var savedCount = 0
             var firstError: String? = null
             val savedPaths = mutableMapOf<String, String>()
+            val trackedChanges = mutableListOf<com.runner.ide.data.FileChange>()
             withContext(Dispatchers.IO) {
                 for (tab in dirtyTabs) {
-                    val res = IdeWorkspaceManager.writeFileSafe(File(tab.path), tab.content)
+                    val res = IdeWorkspaceManager.writeFileWithTracking(File(tab.path), tab.content)
                     if (res.isSuccess) {
                         savedCount++
                         savedPaths[tab.path] = tab.content
+                        res.getOrNull()?.fileChange?.let { trackedChanges.add(it) }
                     } else if (firstError == null) {
                         firstError = res.exceptionOrNull()?.message
                     }
@@ -424,6 +443,7 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                         val saved = savedPaths[tab.path]
                         if (saved != null) tab.copy(savedContent = saved) else tab
                     },
+                    recentFileChanges = (state.recentFileChanges + trackedChanges).takeLast(MAX_RECENT_FILE_CHANGES),
                     statusMessage = firstError?.let { "Ошибка: $it" }
                         ?: "Сохранено файлов: $savedCount"
                 )
@@ -514,13 +534,53 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteNode(targetPath: String) {
+    /**
+     * Подготавливает диалог подтверждения удаления.
+     * Для папок асинхронно оценивает размер с порогом ~50 МБ, чтобы при превышении
+     * предложить пользователю выбор: «Переместить в корзину» или «Удалить навсегда».
+     */
+    fun requestDeleteNode(node: IdeFileNode) {
+        deleteMeasureJob?.cancel()
+        deleteMeasureJob = viewModelScope.launch {
+            val (sizeBytes, isHeavy) = withContext(Dispatchers.IO) {
+                val target = File(node.path)
+                val threshold = IdeWorkspaceManager.HEAVY_DIRECTORY_THRESHOLD_BYTES
+                val measured = IdeWorkspaceManager.measureNodeSizeBytes(
+                    target = target,
+                    stopAfterBytes = threshold + 1L
+                )
+                measured to (target.isDirectory && measured > threshold)
+            }
+            _uiState.update {
+                it.copy(
+                    pendingDeleteConfirmation = IdeDeleteConfirmation(
+                        node = node,
+                        sizeBytes = sizeBytes,
+                        isHeavyDirectory = isHeavy
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissDeleteConfirmation() {
+        deleteMeasureJob?.cancel()
+        _uiState.update { it.copy(pendingDeleteConfirmation = null) }
+    }
+
+    fun confirmDeleteNode(moveToTrash: Boolean) {
+        val pending = _uiState.value.pendingDeleteConfirmation ?: return
+        _uiState.update { it.copy(pendingDeleteConfirmation = null) }
+        deleteNode(pending.node.path, moveToTrash = moveToTrash)
+    }
+
+    fun deleteNode(targetPath: String, moveToTrash: Boolean = true) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                IdeWorkspaceManager.deleteNode(File(targetPath))
+                IdeWorkspaceManager.deleteNode(File(targetPath), moveToTrash = moveToTrash)
             }
             res.fold(
-                onSuccess = {
+                onSuccess = { op ->
                     _uiState.update { state ->
                         val remaining = state.openTabs.filterNot {
                             it.path == targetPath || it.path.startsWith("$targetPath/")
@@ -530,10 +590,15 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                         } else {
                             remaining.firstOrNull()?.path
                         }
+                        val nextChanges = op.fileChange?.let { change ->
+                            (state.recentFileChanges + change).takeLast(MAX_RECENT_FILE_CHANGES)
+                        } ?: state.recentFileChanges
+                        val actionLabel = if (op.movedToTrash) "Перемещено в корзину" else "Удалено навсегда"
                         state.copy(
                             openTabs = remaining,
                             activeTabPath = nextActive,
-                            statusMessage = "Удалено: ${File(targetPath).name}"
+                            recentFileChanges = nextChanges,
+                            statusMessage = "$actionLabel: ${File(targetPath).name}"
                         )
                     }
                     refreshTree()
@@ -714,6 +779,23 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Останавливает текущий запущенный процесс в терминале IDE.
+     */
+    fun stopTerminalCommand() {
+        stopRequested.set(true)
+        activeProcess?.let { proc ->
+            try {
+                proc.destroy()
+                if (proc.isAlive) {
+                    proc.destroyForcibly()
+                }
+            } catch (_: Exception) {
+                // Процесс уже завершён
+            }
+        }
+    }
+
     fun runTerminalCommand(rawCommand: String, settings: AppSettings) {
         val cmd = rawCommand.trim()
         if (cmd.isEmpty()) return
@@ -763,71 +845,286 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Останавливаем предыдущую запущенную команду перед стартом новой
+        stopTerminalCommand()
         commandJob?.cancel()
+        stopRequested.set(false)
+
+        val termuxAvailable = settings.termuxEnabled &&
+            TermuxBridge.isInstalled(getApplication()) &&
+            TermuxBridge.hasRunCommandPermission(getApplication())
+
+        val route = IdeWorkspaceManager.resolveTerminalBackend(
+            command = cmd,
+            mode = _uiState.value.terminalMode,
+            termuxAvailable = termuxAvailable
+        )
+        val useTermux = route.backend == IdeTerminalBackend.TERMUX
+
+        if (!useTermux) {
+            val refusal = ToolDispatcher.shellRefusal(
+                command = cmd,
+                allowOutsideStorage = settings.shellOutsideStorage,
+                allowRootShell = settings.allowRootShell
+            )
+            if (refusal != null) {
+                ShellLog.append(getApplication(), "ОТКАЗ (IDE)", cmd)
+                val refusedEntry = IdeTerminalEntry(
+                    id = terminalEntryCounter.getAndIncrement(),
+                    command = cmd,
+                    output = refusal,
+                    workingDir = cwd,
+                    isError = true,
+                    usedTermux = false
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        activeBottomPanel = IdeBottomPanel.TERMINAL,
+                        isRunningCommand = false,
+                        terminalEntries = (state.terminalEntries + refusedEntry).takeLast(MAX_TERMINAL_ENTRIES),
+                        terminalHistory = (listOf(cmd) + state.terminalHistory.filterNot { it == cmd }).take(25)
+                    )
+                }
+                return
+            }
+        }
+
+        val entryId = terminalEntryCounter.getAndIncrement()
+        val initialEntry = IdeTerminalEntry(
+            id = entryId,
+            command = cmd,
+            output = if (useTermux) "Выполняется в Termux…" else "",
+            workingDir = cwd,
+            isError = false,
+            usedTermux = useTermux,
+            isStreaming = true
+        )
+
         _uiState.update { state ->
             state.copy(
                 activeBottomPanel = IdeBottomPanel.TERMINAL,
                 isRunningCommand = true,
+                terminalEntries = (state.terminalEntries + initialEntry).takeLast(MAX_TERMINAL_ENTRIES),
                 terminalHistory = (listOf(cmd) + state.terminalHistory.filterNot { it == cmd }).take(25)
             )
         }
 
         commandJob = viewModelScope.launch {
-            val useTermux = settings.termuxEnabled &&
-                TermuxBridge.isInstalled(getApplication()) &&
-                TermuxBridge.hasRunCommandPermission(getApplication())
-
-            val output = withContext(Dispatchers.IO) {
-                if (useTermux) {
+            if (useTermux) {
+                val output = withContext(Dispatchers.IO) {
                     val escapedCwd = "'" + cwd.replace("'", "'\\''") + "'"
                     TermuxBridge.run(
                         context = getApplication(),
                         command = "cd $escapedCwd && $cmd",
                         timeoutSeconds = 60,
-                        label = "Runner IDE"
+                        label = "Runner IDE",
+                        shouldStop = { stopRequested.get() }
                     )
-                } else {
-                    val previousDir = ToolDispatcher.defaultWorkingDir
-                    try {
-                        ToolDispatcher.defaultWorkingDir = cwd
-                        ToolDispatcher.runShellCommand(
-                            command = cmd,
-                            timeoutSeconds = 45,
-                            allowOutsideStorage = settings.shellOutsideStorage,
-                            allowRootShell = settings.allowRootShell,
-                            context = getApplication()
-                        )
-                    } finally {
-                        ToolDispatcher.defaultWorkingDir = previousDir
-                    }
                 }
-            }
+                val isError = output.startsWith("Ошибка") ||
+                    output.startsWith("Отказано") ||
+                    output.startsWith("Termux не установлен") ||
+                    output.startsWith("Нет разрешения") ||
+                    (output.contains("код выхода:", ignoreCase = true) && !output.contains("код выхода: 0")) ||
+                    (output.contains("Код выполнения:", ignoreCase = true) && !output.contains("Код выполнения: 0")) ||
+                    (output.contains("Выполнено (код ", ignoreCase = true) && !output.contains("Выполнено (код 0)"))
 
-            val isError = output.startsWith("Ошибка") ||
-                output.startsWith("Отказано") ||
-                output.contains("код выхода:", ignoreCase = true) && !output.contains("код выхода: 0")
-
-            val entry = IdeTerminalEntry(
-                id = terminalEntryCounter.getAndIncrement(),
-                command = cmd,
-                output = output.ifBlank { "(без вывода)" },
-                workingDir = cwd,
-                isError = isError,
-                usedTermux = useTermux
-            )
-
-            _uiState.update { state ->
-                state.copy(
-                    isRunningCommand = false,
-                    terminalEntries = (state.terminalEntries + entry).takeLast(MAX_TERMINAL_ENTRIES)
+                updateTerminalEntry(
+                    entryId = entryId,
+                    output = output.ifBlank { "(без вывода)" },
+                    isError = isError,
+                    isStreaming = false
+                )
+                _uiState.update { it.copy(isRunningCommand = false) }
+                refreshTree()
+            } else {
+                executeStreamingLocalShell(
+                    entryId = entryId,
+                    cmd = cmd,
+                    cwd = cwd,
+                    settings = settings
                 )
             }
-            refreshTree()
+        }
+    }
+
+    private suspend fun executeStreamingLocalShell(
+        entryId: Long,
+        cmd: String,
+        cwd: String,
+        settings: AppSettings
+    ) {
+        val result = withContext(Dispatchers.IO) {
+            val captured = StringBuilder()
+            var truncated = false
+            var process: Process? = null
+
+            try {
+                val builder = ProcessBuilder("/system/bin/sh", "-c", cmd)
+                    .redirectErrorStream(true)
+
+                val effectiveDir = resolveSafeShellDir(cwd, settings.shellOutsideStorage)
+                if (effectiveDir != null && effectiveDir.isDirectory) {
+                    builder.directory(effectiveDir)
+                }
+
+                process = builder.start()
+                activeProcess = process
+
+                var lastEmitAt = 0L
+                val chunk = CharArray(1024)
+                process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    while (true) {
+                        val read = reader.read(chunk)
+                        if (read <= 0) break
+                        val remaining = MAX_STREAM_CAPTURE_CHARS - captured.length
+                        if (remaining > 0) {
+                            captured.append(chunk, 0, minOf(read, remaining))
+                            if (read > remaining) truncated = true
+                        } else {
+                            truncated = true
+                        }
+
+                        val now = System.currentTimeMillis()
+                        val hasNewline = chunk.take(read).any { it == '\n' }
+                        if (hasNewline || now - lastEmitAt >= STREAM_FLUSH_INTERVAL_MS) {
+                            lastEmitAt = now
+                            updateTerminalEntry(
+                                entryId = entryId,
+                                output = captured.toString(),
+                                isError = false,
+                                isStreaming = true
+                            )
+                        }
+                    }
+                }
+
+                val finished = process.waitFor(LOCAL_SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    process.destroy()
+                    if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                        process.destroyForcibly()
+                    }
+                    ShellLog.append(getApplication(), "ТАЙМАУТ (IDE)", cmd)
+                    val text = buildString {
+                        val body = captured.toString().trimEnd()
+                        if (body.isNotBlank()) appendLine(body)
+                        append("[Остановлено по таймауту ${LOCAL_SHELL_TIMEOUT_SECONDS}с]")
+                    }
+                    return@withContext text to true
+                }
+
+                val exitCode = process.exitValue()
+                val stopped = stopRequested.get()
+                val statusTag = when {
+                    stopped -> "ОСТАНОВЛЕНО (IDE)"
+                    exitCode == 0 -> "OK (IDE)"
+                    else -> "КОД $exitCode (IDE)"
+                }
+                ShellLog.append(getApplication(), statusTag, cmd)
+
+                val finalOutput = buildString {
+                    val body = captured.toString().trimEnd()
+                    if (body.isNotBlank()) {
+                        append(body)
+                    } else if (!stopped && exitCode == 0) {
+                        append("(без вывода)")
+                    }
+                    if (truncated) {
+                        if (isNotEmpty()) append("\n")
+                        append("[Вывод обрезан по лимиту ${MAX_STREAM_CAPTURE_CHARS / 1024} КБ]")
+                    }
+                    if (stopped) {
+                        if (isNotEmpty()) append("\n")
+                        append("[Остановлено пользователем]")
+                    } else if (exitCode != 0) {
+                        if (isNotEmpty()) append("\n")
+                        append("[Код выхода: $exitCode]")
+                    }
+                }
+                finalOutput to (exitCode != 0 && !stopped)
+            } catch (e: Exception) {
+                val stopped = stopRequested.get()
+                if (stopped) {
+                    val partial = captured.toString().trimEnd()
+                    val text = if (partial.isNotBlank()) {
+                        "$partial\n[Остановлено пользователем]"
+                    } else {
+                        "[Остановлено пользователем]"
+                    }
+                    text to false
+                } else {
+                    ShellLog.append(getApplication(), "ОШИБКА (IDE)", cmd)
+                    ("Ошибка запуска sh: ${e.localizedMessage ?: e.message ?: "неизвестная ошибка"}") to true
+                }
+            } finally {
+                if (activeProcess === process) {
+                    activeProcess = null
+                }
+            }
+        }
+
+        updateTerminalEntry(
+            entryId = entryId,
+            output = result.first,
+            isError = result.second,
+            isStreaming = false
+        )
+        _uiState.update { it.copy(isRunningCommand = false) }
+        refreshTree()
+    }
+
+    private fun resolveSafeShellDir(cwd: String, allowOutsideStorage: Boolean): File? {
+        return try {
+            val candidate = File(cwd).canonicalFile
+            if (allowOutsideStorage) {
+                if (candidate.isDirectory) candidate else null
+            } else {
+                val root = Environment.getExternalStorageDirectory().canonicalFile
+                if (candidate.isDirectory &&
+                    (candidate.canonicalPath == root.canonicalPath ||
+                        candidate.canonicalPath.startsWith("${root.canonicalPath}/"))
+                ) {
+                    candidate
+                } else {
+                    root
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun updateTerminalEntry(
+        entryId: Long,
+        output: String,
+        isError: Boolean,
+        isStreaming: Boolean
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                terminalEntries = state.terminalEntries.map { entry ->
+                    if (entry.id == entryId) {
+                        entry.copy(
+                            output = output,
+                            isError = isError,
+                            isStreaming = isStreaming
+                        )
+                    } else {
+                        entry
+                    }
+                }
+            )
         }
     }
 
     fun clearTerminal() {
         _uiState.update { it.copy(terminalEntries = emptyList()) }
+    }
+
+    override fun onCleared() {
+        stopTerminalCommand()
+        super.onCleared()
     }
 
     private fun resolveRootPath(workingDir: String): String {
@@ -842,5 +1139,9 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val MAX_UNDO_HISTORY = 50
         private const val MAX_TERMINAL_ENTRIES = 100
+        private const val MAX_RECENT_FILE_CHANGES = 50
+        private const val MAX_STREAM_CAPTURE_CHARS = 64 * 1024
+        private const val STREAM_FLUSH_INTERVAL_MS = 60L
+        private const val LOCAL_SHELL_TIMEOUT_SECONDS = 300L
     }
 }

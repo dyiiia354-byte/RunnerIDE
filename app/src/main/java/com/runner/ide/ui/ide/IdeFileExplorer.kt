@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,7 +47,6 @@ import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.TypeScale
 import com.runner.ide.util.StoragePathUtils
-import java.io.File
 
 /**
  * Проводник файлов проекта в Runner IDE.
@@ -66,7 +64,7 @@ fun IdeFileExplorer(
     onCreateFile: (parentDirPath: String, name: String) -> Unit,
     onCreateFolder: (parentDirPath: String, name: String) -> Unit,
     onRenameNode: (targetPath: String, newName: String) -> Unit,
-    onDeleteNode: (targetPath: String) -> Unit,
+    onRequestDeleteNode: (IdeFileNode) -> Unit,
     onAskAiAboutFile: (filePath: String) -> Unit,
     onRefresh: () -> Unit,
     onToggleHidden: () -> Unit,
@@ -76,7 +74,6 @@ fun IdeFileExplorer(
     var createFileParent by remember { mutableStateOf<String?>(null) }
     var createFolderParent by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<IdeFileNode?>(null) }
-    var deleteTarget by remember { mutableStateOf<IdeFileNode?>(null) }
 
     Column(
         modifier = modifier
@@ -223,7 +220,7 @@ fun IdeFileExplorer(
                         onCreateFileInside = { createFileParent = node.path },
                         onCreateFolderInside = { createFolderParent = node.path },
                         onRename = { renameTarget = node },
-                        onDelete = { deleteTarget = node },
+                        onDelete = { onRequestDeleteNode(node) },
                         onAskAi = { onAskAiAboutFile(node.path) }
                     )
                 }
@@ -273,39 +270,6 @@ fun IdeFileExplorer(
                 renameTarget = null
             },
             onDismiss = { renameTarget = null }
-        )
-    }
-
-    // Подтверждение удаления
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Удалить «${target.name}»?") },
-            text = {
-                Text(
-                    text = if (target.isDirectory) {
-                        "Папка и всё её содержимое будут удалены с диска."
-                    } else {
-                        "Файл будет удалён с диска."
-                    },
-                    fontSize = TypeScale.body
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteNode(target.path)
-                        deleteTarget = null
-                    }
-                ) {
-                    Text("Удалить", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text("Отмена")
-                }
-            }
         )
     }
 }

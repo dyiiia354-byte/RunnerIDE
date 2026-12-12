@@ -6,12 +6,12 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Считает, что именно изменила файловая операция агента.
+ * Считает, что именно изменила файловая операция агента или IDE.
  *
  * Для write_file старый текст читается ДО записи: иначе diff не с чем строить.
  * Для удаления и перемещения точные числа берутся из записи корзины, которая
- * создаётся самим инструментом. Всё это только для карточки; на безопасность
- * и на выполнение операции трекер не влияет.
+ * создаётся самим инструментом. Всё это только для карточки и журнала изменений;
+ * на безопасность и на выполнение операции трекер не влияет.
  */
 object FileChangeTracker {
 
@@ -177,6 +177,66 @@ object FileChangeTracker {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Формирует [FileChange] для прямой записи/перезаписи файла из редактора IDE.
+     */
+    fun recordWorkspaceWrite(
+        file: File,
+        existed: Boolean,
+        oldText: String?,
+        newText: String
+    ): FileChange {
+        val newBytes = newText.toByteArray(Charsets.UTF_8).size.toLong()
+        if (!existed) {
+            val lines = if (newText.isEmpty()) 0 else newText.lines().size
+            return FileChange(
+                kind = FileChangeKind.CREATED,
+                path = file.absolutePath,
+                itemCount = 1,
+                bytes = newBytes,
+                linesAdded = lines,
+                linesRemoved = 0,
+                diff = if (newText.isNotBlank()) LineDiff.compare("", newText).preview else null
+            )
+        }
+        if (oldText != null) {
+            val diff = LineDiff.compare(oldText, newText)
+            return FileChange(
+                kind = FileChangeKind.MODIFIED,
+                path = file.absolutePath,
+                itemCount = 1,
+                bytes = newBytes,
+                linesAdded = diff.added,
+                linesRemoved = diff.removed,
+                diff = diff.preview
+            )
+        }
+        return FileChange(
+            kind = FileChangeKind.MODIFIED,
+            path = file.absolutePath,
+            itemCount = 1,
+            bytes = newBytes,
+            linesAdded = if (newText.isEmpty()) 0 else newText.lines().size,
+            linesRemoved = 0
+        )
+    }
+
+    /**
+     * Формирует [FileChange] для удаления файла или папки из проводника IDE.
+     */
+    fun recordWorkspaceDelete(
+        file: File,
+        trashEntry: TrashStore.TrashEntry?,
+        fallbackBytes: Long? = null
+    ): FileChange {
+        return FileChange(
+            kind = FileChangeKind.DELETED,
+            path = file.absolutePath,
+            itemCount = trashEntry?.fileCount?.takeIf { it > 0 } ?: 1,
+            bytes = trashEntry?.totalBytes ?: fallbackBytes
+        )
     }
 
     private fun prepareWrite(args: JSONObject): Probe {

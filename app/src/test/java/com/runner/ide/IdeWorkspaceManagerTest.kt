@@ -1,6 +1,11 @@
 package com.runner.ide
 
+import com.runner.ide.data.FileChangeKind
+import com.runner.ide.ide.IdeTerminalBackend
+import com.runner.ide.ide.IdeTerminalMode
 import com.runner.ide.ide.IdeWorkspaceManager
+import com.runner.ide.tools.TrashStore
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,6 +20,11 @@ class IdeWorkspaceManagerTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @After
+    fun tearDown() {
+        TrashStore.rootOverrideForTest = null
+    }
 
     @Test
     fun detectsLanguagesAndBadges() {
@@ -87,6 +97,139 @@ class IdeWorkspaceManagerTest {
         assertTrue(diff.contains("+++ b/demo.kt"))
         assertTrue(diff.contains("-line2"))
         assertTrue(diff.contains("+line2_edited"))
+    }
+
+    @Test
+    fun myersDiffHandlesInsertionWithoutShiftingRemainingLines() {
+        val original = listOf("alpha", "beta", "gamma", "delta", "epsilon").joinToString("\n")
+        val modified = listOf("inserted", "alpha", "beta", "gamma", "delta", "epsilon").joinToString("\n")
+
+        val diff = IdeWorkspaceManager.computeSimpleDiff(original, modified, "sample.kt")
+        assertTrue(diff.contains("+inserted"))
+        assertTrue(diff.contains(" alpha"))
+        assertFalse(diff.contains("-alpha"))
+        assertFalse(diff.contains("-beta"))
+        assertFalse(diff.contains("-epsilon"))
+    }
+
+    @Test
+    fun myersDiffHandlesDeletionAndMultipleHunks() {
+        val original = (1..12).map { "line$it" }.joinToString("\n")
+        val modified = (1..12)
+            .filterNot { it == 2 }
+            .map { if (it == 11) "line11_updated" else "line$it" }
+            .joinToString("\n")
+
+        val diff = IdeWorkspaceManager.computeSimpleDiff(original, modified, "multi.kt")
+        assertTrue(diff.contains("-line2"))
+        assertFalse(diff.contains("-line3"))
+        assertTrue(diff.contains("-line11"))
+        assertTrue(diff.contains("+line11_updated"))
+        val hunkHeaders = diff.lines().count { it.startsWith("@@ ") }
+        assertEquals(2, hunkHeaders)
+    }
+
+    @Test
+    fun deleteNodeUsesTrashStoreAndSupportsRestoreAndPermanentDelete() {
+        val fakeTrash = tempFolder.newFolder("trash_store")
+        TrashStore.rootOverrideForTest = fakeTrash
+
+        val root = tempFolder.newFolder("trash_proj")
+        val file = File(root, "notes.txt").apply { writeText("important data") }
+
+        val result = IdeWorkspaceManager.deleteNode(file, moveToTrash = true).getOrThrow()
+        assertFalse(file.exists())
+        assertTrue(result.movedToTrash)
+        assertNotNull(result.trashEntryId)
+        assertEquals(FileChangeKind.DELETED, result.fileChange?.kind)
+
+        val restored = TrashStore.restore(result.trashEntryId!!)
+        assertEquals(1, restored.restored)
+        assertTrue(file.exists())
+        assertEquals("important data", file.readText())
+
+        val permanentDir = File(root, "heavy_dir").apply {
+            mkdirs()
+            File(this, "blob.bin").writeBytes(ByteArray(128))
+        }
+        val permanentResult = IdeWorkspaceManager.deleteNode(permanentDir, moveToTrash = false).getOrThrow()
+        assertFalse(permanentDir.exists())
+        assertFalse(permanentResult.movedToTrash)
+        assertNull(permanentResult.trashEntryId)
+        assertEquals(FileChangeKind.DELETED, permanentResult.fileChange?.kind)
+    }
+
+    @Test
+    fun writeFileWithTrackingRecordsOverwriteBackupAndFileChange() {
+        val fakeTrash = tempFolder.newFolder("trash_overwrite")
+        TrashStore.rootOverrideForTest = fakeTrash
+
+        val root = tempFolder.newFolder("write_proj")
+        val file = File(root, "Main.kt").apply { writeText("fun main() {\n    println(1)\n}") }
+
+        val op = IdeWorkspaceManager.writeFileWithTracking(
+            file,
+            "fun main() {\n    println(2)\n}"
+        ).getOrThrow()
+
+        assertTrue(op.movedToTrash)
+        assertNotNull(op.trashEntryId)
+        assertEquals(FileChangeKind.MODIFIED, op.fileChange?.kind)
+        assertEquals(1, op.fileChange?.linesAdded)
+        assertEquals(1, op.fileChange?.linesRemoved)
+
+        val restore = TrashStore.restore(op.trashEntryId!!)
+        assertEquals(1, restore.restored)
+        assertTrue(file.readText().contains("println(1)"))
+    }
+
+    @Test
+    fun detectsHeavyDirectoryUsingThreshold() {
+        val root = tempFolder.newFolder("heavy_check")
+        val dir = File(root, "build").apply { mkdirs() }
+        File(dir, "a.bin").writeBytes(ByteArray(600))
+        File(dir, "b.bin").writeBytes(ByteArray(600))
+
+        assertTrue(IdeWorkspaceManager.isHeavyDirectory(dir, thresholdBytes = 1000L))
+        assertFalse(IdeWorkspaceManager.isHeavyDirectory(dir, thresholdBytes = 2000L))
+    }
+
+    @Test
+    fun routesTerminalCommandsAcrossAutoShAndTermuxModes() {
+        val autoPy = IdeWorkspaceManager.resolveTerminalBackend(
+            command = "python3 main.py",
+            mode = IdeTerminalMode.AUTO,
+            termuxAvailable = true
+        )
+        assertEquals(IdeTerminalBackend.TERMUX, autoPy.backend)
+
+        val autoLs = IdeWorkspaceManager.resolveTerminalBackend(
+            command = "ls -la",
+            mode = IdeTerminalMode.AUTO,
+            termuxAvailable = true
+        )
+        assertEquals(IdeTerminalBackend.SH, autoLs.backend)
+
+        val autoFallback = IdeWorkspaceManager.resolveTerminalBackend(
+            command = "git status",
+            mode = IdeTerminalMode.AUTO,
+            termuxAvailable = false
+        )
+        assertEquals(IdeTerminalBackend.SH, autoFallback.backend)
+
+        val forcedSh = IdeWorkspaceManager.resolveTerminalBackend(
+            command = "python3 main.py",
+            mode = IdeTerminalMode.SH,
+            termuxAvailable = true
+        )
+        assertEquals(IdeTerminalBackend.SH, forcedSh.backend)
+
+        val forcedTermux = IdeWorkspaceManager.resolveTerminalBackend(
+            command = "ls -la",
+            mode = IdeTerminalMode.TERMUX,
+            termuxAvailable = true
+        )
+        assertEquals(IdeTerminalBackend.TERMUX, forcedTermux.backend)
     }
 
     @Test
