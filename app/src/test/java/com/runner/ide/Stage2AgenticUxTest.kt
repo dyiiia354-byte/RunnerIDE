@@ -75,7 +75,7 @@ class Stage2AgenticUxTest {
 
         val loaded = SkillsStore.loadFromDirectories(
             globalDir = globalDir,
-            projectDir = projectDir,
+            projectDirs = listOf(projectDir),
             disabledIds = emptySet()
         )
         assertEquals(2, loaded.size)
@@ -150,7 +150,7 @@ class Stage2AgenticUxTest {
         assertEquals("dc_12345", session.deviceCode)
         assertEquals("ABCD-1234", session.userCode)
         assertEquals("https://github.com/login/device", session.verificationUri)
-        assertEquals(5, session.intervalSeconds)
+        assertEquals(5, session.intervalSec)
 
         val profileJson = """
             {
@@ -288,14 +288,14 @@ class Stage2AgenticUxTest {
         val tools = McpClient.parseToolsListResponse(srv, rpcJson)
         assertEquals(1, tools.size)
         val tool = tools.first()
-        assertTrue(McpClient.isMcpToolName(tool.qualifiedName))
-        assertTrue(ToolDispatcher.isCriticalOperation(tool.qualifiedName))
-        assertFalse(ToolDispatcher.isReadOnlyOperation(tool.qualifiedName))
+        assertTrue(McpClient.isMcpToolName(tool.qualifiedToolName))
+        assertTrue(ToolDispatcher.isCriticalOperation(tool.qualifiedToolName))
+        assertFalse(ToolDispatcher.isReadOnlyOperation(tool.qualifiedToolName))
 
         val callResultJson = JSONObject(
             """{"jsonrpc":"2.0","id":"2","result":{"content":[{"type":"text","text":"Найдено 3 совпадения"}]}}"""
         )
-        val formatted = McpClient.formatToolCallResponse(callResultJson)
+        val formatted = McpClient.formatToolCallResponse(tool, callResultJson)
         assertTrue(formatted.contains("Найдено 3 совпадения"))
     }
 
