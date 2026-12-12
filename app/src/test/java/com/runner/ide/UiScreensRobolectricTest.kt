@@ -98,7 +98,7 @@ class UiScreensRobolectricTest {
         val store = SettingsStore(app)
         store.save(
             AppSettings(
-                userInstructions = "Robolectric E2E instruction",
+                userInstructions = "Robolectric E2E instruction", instructionProfiles = AppSettings.DEFAULT_PROFILES.map { if (it.id == AppSettings.DEFAULT_PROFILE_ID) it.copy(instructions = "Robolectric E2E instruction") else it },
                 maxSteps = 19,
                 readOnlyMode = true
             )
