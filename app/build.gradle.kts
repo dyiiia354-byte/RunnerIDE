@@ -307,7 +307,7 @@ dependencies {
     implementation("com.materialkolor:material-kolor:1.7.1")
 
     // Sora Editor — высокопроизводительный редактор кода (тысячи строк, сворачивание блоков, скобки, автоотступы)
-    implementation(platform("io.github.Rosemoe.sora-editor:bom:0.23.6"))
+    implementation(platform("io.github.Rosemoe.sora-editor:bom:0.23.4"))
     implementation("io.github.Rosemoe.sora-editor:editor")
 
     // Testing
