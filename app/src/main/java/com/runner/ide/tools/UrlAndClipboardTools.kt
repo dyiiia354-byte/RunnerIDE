@@ -32,7 +32,7 @@ import org.json.JSONObject
  * Доменный модуль веб-ссылок, буфера обмена, конверта недоверенных данных и безопасной обрезки вывода.
  * Выделен из ToolDispatcher.kt в рамках Этапа 3.1.
  */
-object WebTools
+object UrlAndClipboardTools
 
 internal fun ToolDispatcher.wrapUntrustedImpl(body: String): String {
     val cleaned = ENVELOPE_LINE.replace(body, "‹маркер удалён›").trim()
