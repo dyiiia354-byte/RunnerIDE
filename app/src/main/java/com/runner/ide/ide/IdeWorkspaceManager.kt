@@ -596,8 +596,7 @@ object IdeWorkspaceManager {
     ): String {
         val rawOutput = entry.output.trim()
         val boundedOutput = if (rawOutput.length > maxOutputChars) {
-            "…(начало вывода обрезано)
-" + rawOutput.takeLast(maxOutputChars)
+            "…(начало вывода обрезано)\n" + rawOutput.takeLast(maxOutputChars)
         } else {
             rawOutput.ifEmpty { "(вывод отсутствует)" }
         }
