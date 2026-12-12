@@ -39,6 +39,8 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     private val terminalEntryCounter = AtomicLong(1L)
     private val aiFocusCounter = AtomicLong(1L)
     private var searchJob: Job? = null
+    private var quickOpenJob: Job? = null
+    private var gitJob: Job? = null
     private var commandJob: Job? = null
     private var deleteMeasureJob: Job? = null
 
@@ -155,14 +157,18 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectBottomPanel(panel: IdeBottomPanel) {
+        var openedGit = false
         _uiState.update { state ->
             val next = if (state.activeBottomPanel == panel) IdeBottomPanel.NONE else panel
+            openedGit = next == IdeBottomPanel.GIT
             state.copy(activeBottomPanel = next)
         }
+        if (openedGit) refreshGitStatus()
     }
 
     fun openBottomPanel(panel: IdeBottomPanel) {
         _uiState.update { it.copy(activeBottomPanel = panel) }
+        if (panel == IdeBottomPanel.GIT) refreshGitStatus()
     }
 
     fun setTerminalMode(mode: IdeTerminalMode) {
@@ -272,8 +278,13 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                     tab
                 } else {
                     val (line, col) = IdeWorkspaceManager.computeLineAndColumn(newContent, cursorOffset)
+                    val maxUndo = if (newContent.length > LARGE_FILE_UNDO_THRESHOLD_CHARS) {
+                        MAX_LARGE_FILE_UNDO_HISTORY
+                    } else {
+                        MAX_UNDO_HISTORY
+                    }
                     val nextUndo = if (newContent != tab.content) {
-                        (tab.undoStack + tab.content).takeLast(MAX_UNDO_HISTORY)
+                        (tab.undoStack + tab.content).takeLast(maxUndo)
                     } else {
                         tab.undoStack
                     }
@@ -1339,6 +1350,176 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(terminalEntries = emptyList()) }
     }
 
+    // --- Быстрый переход к файлу (Ctrl+P) ---
+
+    fun openQuickOpen() {
+        _uiState.update { it.copy(showQuickOpen = true, quickOpenQuery = "") }
+        updateQuickOpenQuery("")
+    }
+
+    fun dismissQuickOpen() {
+        quickOpenJob?.cancel()
+        _uiState.update { it.copy(showQuickOpen = false) }
+    }
+
+    fun updateQuickOpenQuery(query: String) {
+        _uiState.update { it.copy(quickOpenQuery = query) }
+        quickOpenJob?.cancel()
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        quickOpenJob = viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                IdeWorkspaceManager.searchFilesByName(File(rootPath), query)
+            }
+            _uiState.update { it.copy(quickOpenResults = results) }
+        }
+    }
+
+    fun openQuickOpenItem(item: IdeQuickOpenItem) {
+        dismissQuickOpen()
+        openFile(item.filePath, closeExplorerOnMobile = true)
+    }
+
+    // --- Базовая Git-панель поверх TermuxBridge ---
+
+    fun refreshGitStatus() {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        gitJob?.cancel()
+        gitJob = viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val status = IdeGitManager.fetchStatus(getApplication(), rootPath)
+            val branches = if (status.isGitRepo && status.errorMessage == null) {
+                IdeGitManager.fetchBranches(getApplication(), rootPath).getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            _uiState.update { state ->
+                state.copy(
+                    gitStatus = status,
+                    gitBranches = branches,
+                    gitBranch = status.branch ?: state.gitBranch,
+                    isGitBusy = false
+                )
+            }
+        }
+    }
+
+    fun showGitDiff(filePath: String? = null, staged: Boolean = false) {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.fetchDiff(getApplication(), rootPath, filePath, staged)
+            res.fold(
+                onSuccess = { diff ->
+                    val label = filePath ?: if (staged) "Staged изменения" else "Все изменения"
+                    _uiState.update {
+                        it.copy(
+                            isGitBusy = false,
+                            gitDiffTitle = label,
+                            gitDiffText = diff.ifBlank { "Нет отличий (diff пуст)" }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isGitBusy = false,
+                            statusMessage = err.message ?: "Не удалось получить git diff"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearGitDiff() {
+        _uiState.update { it.copy(gitDiffText = "", gitDiffTitle = "") }
+    }
+
+    fun stageGitFile(filePath: String? = null) {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.stageFile(getApplication(), rootPath, filePath)
+            if (res.success) {
+                _uiState.update {
+                    it.copy(statusMessage = if (filePath != null) "Staged: $filePath" else "Все файлы добавлены в stage")
+                }
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git add")
+                }
+            }
+        }
+    }
+
+    fun unstageGitFile(filePath: String) {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.unstageFile(getApplication(), rootPath, filePath)
+            if (res.success) {
+                _uiState.update { it.copy(statusMessage = "Unstaged: $filePath") }
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git reset")
+                }
+            }
+        }
+    }
+
+    fun updateGitCommitMessage(message: String) {
+        _uiState.update { it.copy(gitCommitMessage = message) }
+    }
+
+    fun commitGitChanges() {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        val message = _uiState.value.gitCommitMessage
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.commit(getApplication(), rootPath, message)
+            if (res.success) {
+                _uiState.update {
+                    it.copy(
+                        gitCommitMessage = "",
+                        gitDiffText = "",
+                        gitDiffTitle = "",
+                        statusMessage = "Коммит создан"
+                    )
+                }
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git commit")
+                }
+            }
+        }
+    }
+
+    fun checkoutGitBranch(branchName: String, createNew: Boolean = false) {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.checkoutBranch(getApplication(), rootPath, branchName, createNew)
+            if (res.success) {
+                _uiState.update {
+                    it.copy(
+                        gitDiffText = "",
+                        gitDiffTitle = "",
+                        statusMessage = "Ветка: $branchName"
+                    )
+                }
+                reloadCleanTabsFromDisk()
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git checkout")
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         stopTerminalCommand()
         super.onCleared()
@@ -1355,6 +1536,8 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val MAX_UNDO_HISTORY = 50
+        private const val MAX_LARGE_FILE_UNDO_HISTORY = 15
+        private const val LARGE_FILE_UNDO_THRESHOLD_CHARS = 100_000
         private const val MAX_TERMINAL_ENTRIES = 100
         private const val MAX_RECENT_FILE_CHANGES = 50
         private const val MAX_STREAM_CAPTURE_CHARS = 64 * 1024

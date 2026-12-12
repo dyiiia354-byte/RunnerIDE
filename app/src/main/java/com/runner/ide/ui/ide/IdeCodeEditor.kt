@@ -1,5 +1,7 @@
 package com.runner.ide.ui.ide
 
+import android.graphics.Typeface
+import android.view.ViewGroup
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,98 +10,45 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.runner.ide.ide.IdeTab
+import com.runner.ide.ide.IdeWorkspaceManager
 import com.runner.ide.ui.components.RunnerIcons
-import com.runner.ide.ui.components.highlightCodeSyntax
 import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.TypeScale
-
-/**
- * VisualTransformation с подсветкой синтаксиса через существующий CodeSyntaxHighlighter
- * и подсветкой совпадений поиска в файле. Строго сохраняет длину текста 1:1.
- */
-private class SyntaxHighlightTransformation(
-    private val language: String,
-    private val isDarkTheme: Boolean,
-    private val findMatches: List<IntRange>,
-    private val activeMatchIndex: Int,
-    private val matchBg: Color,
-    private val activeMatchBg: Color
-) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        val highlighted = highlightCodeSyntax(
-            code = raw,
-            language = language,
-            isDarkTheme = isDarkTheme
-        )
-        val safeBase = if (highlighted.text.length == raw.length) highlighted else AnnotatedString(raw)
-
-        val finalAnnotated = if (findMatches.isEmpty()) {
-            safeBase
-        } else {
-            buildAnnotatedString {
-                append(safeBase)
-                findMatches.forEachIndexed { idx, range ->
-                    val start = range.first.coerceIn(0, raw.length)
-                    val end = (range.last + 1).coerceIn(start, raw.length)
-                    if (end > start) {
-                        addStyle(
-                            SpanStyle(background = if (idx == activeMatchIndex) activeMatchBg else matchBg),
-                            start,
-                            end
-                        )
-                    }
-                }
-            }
-        }
-        return TransformedText(finalAnnotated, OffsetMapping.Identity)
-    }
-}
+import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.lang.EmptyLanguage
+import io.github.rosemoe.sora.event.SelectionChangeEvent
+import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.EditorSearcher
 
 private val QUICK_CODING_SYMBOLS = listOf(
     "Tab" to "    ",
@@ -121,10 +70,26 @@ private val QUICK_CODING_SYMBOLS = listOf(
     ":" to ":"
 )
 
+private class SoraEditorSyncState {
+    var editor: CodeEditor? = null
+    var lastPath: String? = null
+    var lastLanguage: String? = null
+    var lastText: String = ""
+    var lastCursorOffset: Int = -1
+    var lastFontSizeSp: Int = -1
+    var lastWordWrap: Boolean? = null
+    var lastShowLineNumbers: Boolean? = null
+    var lastReadOnly: Boolean? = null
+    var lastSearchActive: Boolean = false
+    var lastSearchQuery: String = ""
+    var isSyncingFromCompose: Boolean = false
+}
+
 /**
- * Редактор кода IDE:
- * - подсветка синтаксиса (Kotlin, Python, JS/TS, HTML, CSS, JSON, SQL, Bash, C/C++, Rust, Go и др.);
- * - синхронизированная колонка номеров строк;
+ * Редактор кода IDE на базе Sora Editor (`CodeEditor` в `AndroidView`):
+ * - плавная работа с файлами на тысячи строк;
+ * - палитра под текущую тему Runner (Dark/Light + Material 3);
+ * - автоотступы, сворачивание блоков и подсветка парных скобок;
  * - панель поиска и замены по файлу;
  * - мобильная панель быстрых символов кода.
  */
@@ -183,66 +148,30 @@ fun IdeCodeEditor(
         return
     }
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val verticalScroll = rememberScrollState()
-    val horizontalScroll = rememberScrollState()
-
-    var fieldValue by remember(tab.path) {
-        mutableStateOf(
-            TextFieldValue(
-                text = tab.content,
-                selection = TextRange(tab.cursorOffset.coerceIn(0, tab.content.length))
-            )
-        )
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
+    val editorColorScheme = remember(colorScheme, isDark) {
+        RunnerEditorColorScheme(colorScheme, isDark)
     }
 
-    // Синхронизация при внешних изменениях (Undo/Redo, Replace All, переход к строке, Reload)
-    LaunchedEffect(tab.content, tab.cursorOffset) {
-        val safeCursor = tab.cursorOffset.coerceIn(0, tab.content.length)
-        if (fieldValue.text != tab.content) {
-            fieldValue = TextFieldValue(
-                text = tab.content,
-                selection = TextRange(safeCursor)
-            )
-        } else if (fieldValue.selection.collapsed && fieldValue.selection.start != safeCursor) {
-            fieldValue = fieldValue.copy(selection = TextRange(safeCursor))
-        }
-    }
+    val latestOnContentChange by rememberUpdatedState(onContentChange)
+    val latestOnCursorChange by rememberUpdatedState(onCursorChange)
+    val syncState = remember { SoraEditorSyncState() }
 
-    val matchBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-    val activeMatchBg = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-    val visualTransformation = remember(
-        tab.language,
-        isDark,
-        findMatches,
-        currentMatchIndex,
-        matchBg,
-        activeMatchBg
-    ) {
-        SyntaxHighlightTransformation(
-            language = tab.language,
-            isDarkTheme = isDark,
-            findMatches = findMatches,
-            activeMatchIndex = currentMatchIndex,
-            matchBg = matchBg,
-            activeMatchBg = activeMatchBg
-        )
-    }
-
-    val lineHeightSp = (fontSizeSp * 1.48f).sp
-    val lineCount = remember(fieldValue.text) {
-        maxOf(1, fieldValue.text.count { it == '\n' } + 1)
-    }
-    val gutterWidth = remember(lineCount) {
-        val digits = lineCount.toString().length.coerceAtLeast(2)
-        (digits * 9 + 18).dp
-    }
-    val lineNumbersText = remember(lineCount) {
-        buildString(lineCount * 4) {
-            for (i in 1..lineCount) {
-                if (i > 1) append('\n')
-                append(i)
+    DisposableEffect(Unit) {
+        onDispose {
+            syncState.editor?.let { editor ->
+                try {
+                    editor.searcher.stopSearch()
+                } catch (_: Exception) {
+                }
+                try {
+                    editor.setEditorLanguage(EmptyLanguage())
+                } catch (_: Exception) {
+                }
+                editor.release()
             }
+            syncState.editor = null
         }
     }
 
@@ -266,73 +195,149 @@ fun IdeCodeEditor(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(colorScheme.surfaceContainerLowest)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(verticalScroll)
-            ) {
-                if (showLineNumbers) {
-                    Box(
-                        modifier = Modifier
-                            .width(gutterWidth)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(top = 12.dp, bottom = 32.dp, start = 6.dp, end = 8.dp)
-                    ) {
-                        Text(
-                            text = lineNumbersText,
-                            style = TextStyle(
-                                fontFamily = RobotoMono,
-                                fontSize = fontSizeSp.sp,
-                                lineHeight = lineHeightSp,
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-                                textAlign = TextAlign.End
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    CodeEditor(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                    }
-                    VerticalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    )
-                }
+                        typefaceText = Typeface.MONOSPACE
+                        typefaceLineNumber = Typeface.MONOSPACE
+                        setTabWidth(4)
+                        isHighlightBracketPair = true
+                        isBlockLineEnabled = true
+                        props.drawSideBlockLine = true
+                        props.autoIndent = true
+                        setColorScheme(editorColorScheme)
+                        setEditorLanguage(RunnerSoraLanguage(tab.language))
+                        setTextSize(fontSizeSp.toFloat())
+                        isWordwrap = wordWrap
+                        isLineNumberEnabled = showLineNumbers
+                        isEditable = !tab.isReadOnly
 
-                val editorModifier = if (wordWrap) {
-                    Modifier
-                        .weight(1f)
-                        .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)
-                } else {
-                    Modifier
-                        .weight(1f)
-                        .horizontalScroll(horizontalScroll)
-                        .widthIn(min = 600.dp)
-                        .padding(start = 12.dp, end = 24.dp, top = 12.dp, bottom = 32.dp)
-                }
+                        syncState.editor = this
+                        syncState.isSyncingFromCompose = true
+                        setText(tab.content)
+                        val (initLine, initCol) = IdeWorkspaceManager.computeLineAndColumn(
+                            tab.content,
+                            tab.cursorOffset
+                        )
+                        setSelection((initLine - 1).coerceAtLeast(0), (initCol - 1).coerceAtLeast(0))
+                        syncState.lastPath = tab.path
+                        syncState.lastLanguage = tab.language
+                        syncState.lastText = tab.content
+                        syncState.lastCursorOffset = tab.cursorOffset
+                        syncState.lastFontSizeSp = fontSizeSp
+                        syncState.lastWordWrap = wordWrap
+                        syncState.lastShowLineNumbers = showLineNumbers
+                        syncState.lastReadOnly = tab.isReadOnly
+                        syncState.isSyncingFromCompose = false
 
-                BasicTextField(
-                    value = fieldValue,
-                    onValueChange = { updated ->
-                        fieldValue = updated
-                        val cursor = updated.selection.end
-                        if (updated.text != tab.content) {
-                            onContentChange(updated.text, cursor)
-                        } else {
-                            onCursorChange(cursor)
+                        subscribeAlways(ContentChangeEvent::class.java) { _ ->
+                            if (syncState.isSyncingFromCompose) return@subscribeAlways
+                            val currentText = text.toString()
+                            val offset = cursor.left.coerceIn(0, currentText.length)
+                            syncState.lastText = currentText
+                            syncState.lastCursorOffset = offset
+                            latestOnContentChange(currentText, offset)
                         }
-                    },
-                    readOnly = tab.isReadOnly,
-                    textStyle = TextStyle(
-                        fontFamily = RobotoMono,
-                        fontSize = fontSizeSp.sp,
-                        lineHeight = lineHeightSp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    visualTransformation = visualTransformation,
-                    modifier = editorModifier
-                )
-            }
+
+                        subscribeAlways(SelectionChangeEvent::class.java) { _ ->
+                            if (syncState.isSyncingFromCompose) return@subscribeAlways
+                            val offset = cursor.left
+                            if (offset != syncState.lastCursorOffset) {
+                                syncState.lastCursorOffset = offset
+                                latestOnCursorChange(offset)
+                            }
+                        }
+                    }
+                },
+                update = { editor ->
+                    syncState.editor = editor
+                    if (editor.colorScheme !== editorColorScheme) {
+                        editor.setColorScheme(editorColorScheme)
+                    }
+                    if (syncState.lastFontSizeSp != fontSizeSp) {
+                        syncState.lastFontSizeSp = fontSizeSp
+                        editor.setTextSize(fontSizeSp.toFloat())
+                    }
+                    if (syncState.lastWordWrap != wordWrap) {
+                        syncState.lastWordWrap = wordWrap
+                        editor.isWordwrap = wordWrap
+                    }
+                    if (syncState.lastShowLineNumbers != showLineNumbers) {
+                        syncState.lastShowLineNumbers = showLineNumbers
+                        editor.isLineNumberEnabled = showLineNumbers
+                    }
+                    if (syncState.lastReadOnly != tab.isReadOnly) {
+                        syncState.lastReadOnly = tab.isReadOnly
+                        editor.isEditable = !tab.isReadOnly
+                    }
+
+                    if (syncState.lastLanguage != tab.language) {
+                        syncState.lastLanguage = tab.language
+                        editor.setEditorLanguage(RunnerSoraLanguage(tab.language))
+                    }
+
+                    val pathChanged = syncState.lastPath != tab.path
+                    val textChangedExternally = syncState.lastText != tab.content
+                    if (pathChanged || textChangedExternally) {
+                        syncState.isSyncingFromCompose = true
+                        editor.setText(tab.content)
+                        val (line, col) = IdeWorkspaceManager.computeLineAndColumn(
+                            tab.content,
+                            tab.cursorOffset
+                        )
+                        val safeLine = (line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))
+                        val maxCol = editor.text.getColumnCount(safeLine)
+                        val safeCol = (col - 1).coerceIn(0, maxCol)
+                        editor.setSelection(safeLine, safeCol)
+                        editor.ensureSelectionVisible()
+                        syncState.lastPath = tab.path
+                        syncState.lastText = tab.content
+                        syncState.lastCursorOffset = tab.cursorOffset
+                        syncState.isSyncingFromCompose = false
+                    } else if (syncState.lastCursorOffset != tab.cursorOffset) {
+                        syncState.isSyncingFromCompose = true
+                        val (line, col) = IdeWorkspaceManager.computeLineAndColumn(
+                            tab.content,
+                            tab.cursorOffset
+                        )
+                        val safeLine = (line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))
+                        val maxCol = editor.text.getColumnCount(safeLine)
+                        val safeCol = (col - 1).coerceIn(0, maxCol)
+                        editor.setSelection(safeLine, safeCol)
+                        editor.ensureSelectionVisible()
+                        syncState.lastCursorOffset = tab.cursorOffset
+                        syncState.isSyncingFromCompose = false
+                    }
+
+                    // Синхронизируем подсветку поиска после возможного setText при смене вкладки
+                    val searchShouldBeActive = showFindBar && findQuery.isNotEmpty()
+                    val searchChanged = pathChanged ||
+                        syncState.lastSearchActive != searchShouldBeActive ||
+                        syncState.lastSearchQuery != findQuery
+                    if (searchChanged) {
+                        syncState.lastSearchActive = searchShouldBeActive
+                        syncState.lastSearchQuery = findQuery
+                        try {
+                            if (searchShouldBeActive) {
+                                editor.searcher.search(
+                                    findQuery,
+                                    EditorSearcher.SearchOptions(false, false)
+                                )
+                            } else {
+                                editor.searcher.stopSearch()
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            )
         }
 
         // Мобильная панель быстрых символов программирования
@@ -343,17 +348,16 @@ fun IdeCodeEditor(
             )
             CodingSymbolAccessoryBar(
                 onInsertSymbol = { snippet ->
-                    val start = fieldValue.selection.min.coerceIn(0, fieldValue.text.length)
-                    val end = fieldValue.selection.max.coerceIn(start, fieldValue.text.length)
-                    val nextText = fieldValue.text.substring(0, start) +
-                        snippet +
-                        fieldValue.text.substring(end)
-                    val nextCursor = start + snippet.length
-                    fieldValue = TextFieldValue(
-                        text = nextText,
-                        selection = TextRange(nextCursor)
-                    )
-                    onContentChange(nextText, nextCursor)
+                    val editor = syncState.editor
+                    if (editor != null) {
+                        editor.insertText(snippet, snippet.length)
+                    } else {
+                        val safeOffset = tab.cursorOffset.coerceIn(0, tab.content.length)
+                        val nextText = tab.content.substring(0, safeOffset) +
+                            snippet +
+                            tab.content.substring(safeOffset)
+                        onContentChange(nextText, safeOffset + snippet.length)
+                    }
                 }
             )
         }

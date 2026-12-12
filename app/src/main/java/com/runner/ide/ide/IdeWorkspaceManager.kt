@@ -204,16 +204,24 @@ object IdeWorkspaceManager {
         root: File,
         expandedDirs: Set<String>,
         showHidden: Boolean = false,
-        maxNodes: Int = 600
+        maxNodes: Int = 600,
+        respectGitIgnore: Boolean = true
     ): List<IdeFileNode> {
         if (!root.exists() || !root.isDirectory) return emptyList()
         val result = ArrayList<IdeFileNode>(64)
+        val rootPath = root.absolutePath.trimEnd('/')
+        val rootMatcher = if (respectGitIgnore) GitIgnoreMatcher.fromRoot(root) else GitIgnoreMatcher.empty()
 
-        fun walk(dir: File, depth: Int) {
+        fun walk(dir: File, depth: Int, matcher: GitIgnoreMatcher) {
             if (result.size >= maxNodes) return
             val children = dir.listFiles() ?: return
             val sorted = children
                 .filter { child ->
+                    val rel = child.absolutePath.removePrefix(rootPath).trimStart('/')
+                    val isDir = child.isDirectory
+                    if (respectGitIgnore && !showHidden && matcher.isIgnored(rel, isDir)) {
+                        return@filter false
+                    }
                     if (showHidden) true
                     else !child.name.startsWith(".") && child.name !in IGNORED_DIRS
                 }
@@ -239,12 +247,18 @@ object IdeWorkspaceManager {
                     )
                 )
                 if (isExpanded) {
-                    walk(child, depth + 1)
+                    val rel = child.absolutePath.removePrefix(rootPath).trimStart('/')
+                    val childMatcher = if (respectGitIgnore) {
+                        matcher.childMatcher(rel, File(child, ".gitignore"))
+                    } else {
+                        matcher
+                    }
+                    walk(child, depth + 1, childMatcher)
                 }
             }
         }
 
-        walk(root, 0)
+        walk(root, 0, rootMatcher)
         return result
     }
 
@@ -447,28 +461,38 @@ object IdeWorkspaceManager {
     fun searchInProject(
         root: File,
         query: String,
-        maxResults: Int = 200
+        maxResults: Int = 200,
+        respectGitIgnore: Boolean = true
     ): List<IdeSearchResult> {
         val needle = query.trim()
         if (needle.isEmpty() || !root.exists() || !root.isDirectory) return emptyList()
 
         val results = ArrayList<IdeSearchResult>()
         val rootPath = root.absolutePath.trimEnd('/')
+        val rootMatcher = if (respectGitIgnore) GitIgnoreMatcher.fromRoot(root) else GitIgnoreMatcher.empty()
 
-        fun walk(dir: File) {
+        fun walk(dir: File, matcher: GitIgnoreMatcher) {
             if (results.size >= maxResults) return
             val children = dir.listFiles() ?: return
             for (child in children) {
                 if (results.size >= maxResults) return
-                if (child.isDirectory) {
+                val relativePath = child.absolutePath
+                    .removePrefix(rootPath)
+                    .trimStart('/')
+                val isDir = child.isDirectory
+                if (respectGitIgnore && matcher.isIgnored(relativePath, isDir)) continue
+                if (isDir) {
                     if (child.name in IGNORED_DIRS || child.name.startsWith(".")) continue
-                    walk(child)
+                    val childMatcher = if (respectGitIgnore) {
+                        matcher.childMatcher(relativePath, File(child, ".gitignore"))
+                    } else {
+                        matcher
+                    }
+                    walk(child, childMatcher)
                 } else {
+                    if (child.name.startsWith(".")) continue
                     if (child.length() == 0L || child.length() > MAX_SEARCHABLE_FILE_BYTES) continue
                     if (isBinaryFile(child)) continue
-                    val relativePath = child.absolutePath
-                        .removePrefix(rootPath)
-                        .trimStart('/')
                     try {
                         child.bufferedReader(Charsets.UTF_8).useLines { lines ->
                             var lineNum = 0
@@ -497,8 +521,124 @@ object IdeWorkspaceManager {
             }
         }
 
-        walk(root)
+        walk(root, rootMatcher)
         return results
+    }
+
+    /**
+     * Собирает список файлов проекта с учётом `.gitignore` для быстрого перехода к файлу (Ctrl+P).
+     */
+    fun listProjectFiles(
+        root: File,
+        respectGitIgnore: Boolean = true,
+        maxFiles: Int = 2000
+    ): List<IdeQuickOpenItem> {
+        if (!root.exists() || !root.isDirectory) return emptyList()
+        val items = ArrayList<IdeQuickOpenItem>(64)
+        val rootPath = root.absolutePath.trimEnd('/')
+        val rootMatcher = if (respectGitIgnore) GitIgnoreMatcher.fromRoot(root) else GitIgnoreMatcher.empty()
+
+        fun walk(dir: File, matcher: GitIgnoreMatcher) {
+            if (items.size >= maxFiles) return
+            val children = dir.listFiles()
+                ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+                ?: return
+            for (child in children) {
+                if (items.size >= maxFiles) return
+                val relativePath = child.absolutePath
+                    .removePrefix(rootPath)
+                    .trimStart('/')
+                val isDir = child.isDirectory
+                if (respectGitIgnore && matcher.isIgnored(relativePath, isDir)) continue
+                if (isDir) {
+                    if (child.name in IGNORED_DIRS || child.name.startsWith(".")) continue
+                    val childMatcher = if (respectGitIgnore) {
+                        matcher.childMatcher(relativePath, File(child, ".gitignore"))
+                    } else {
+                        matcher
+                    }
+                    walk(child, childMatcher)
+                } else {
+                    items.add(
+                        IdeQuickOpenItem(
+                            filePath = child.absolutePath,
+                            fileName = child.name,
+                            relativePath = relativePath,
+                            extension = child.extension.lowercase()
+                        )
+                    )
+                }
+            }
+        }
+
+        walk(root, rootMatcher)
+        return items
+    }
+
+    /**
+     * Быстрый поиск файлов по имени и пути для диалога быстрого перехода (Ctrl+P).
+     */
+    fun searchFilesByName(
+        root: File,
+        query: String,
+        respectGitIgnore: Boolean = true,
+        maxResults: Int = 80
+    ): List<IdeQuickOpenItem> {
+        val all = listProjectFiles(root, respectGitIgnore = respectGitIgnore)
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) return all.take(maxResults)
+
+        return all.mapNotNull { item ->
+            val nameLower = item.fileName.lowercase()
+            val relLower = item.relativePath.lowercase()
+            val score = when {
+                nameLower == needle -> 1000
+                nameLower.startsWith(needle) -> 800 - nameLower.length
+                nameLower.contains(needle) -> 600 - nameLower.indexOf(needle)
+                relLower.contains(needle) -> 400 - relLower.indexOf(needle)
+                isSubsequenceMatch(needle, nameLower) -> 200 - nameLower.length
+                isSubsequenceMatch(needle, relLower) -> 100 - relLower.length
+                else -> -1
+            }
+            if (score >= 0) item to score else null
+        }
+            .sortedWith(compareByDescending<Pair<IdeQuickOpenItem, Int>> { it.second }.thenBy { it.first.relativePath.lowercase() })
+            .take(maxResults)
+            .map { it.first }
+    }
+
+    private fun isSubsequenceMatch(needle: String, haystack: String): Boolean {
+        if (needle.isEmpty()) return true
+        var ni = 0
+        for (ch in haystack) {
+            if (ch == needle[ni]) {
+                ni++
+                if (ni == needle.length) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Вычисляет строку автоотступа после нажатия Enter с учётом открывающих блоков (`{`, `(`, `[`, `:`).
+     */
+    fun computeAutoIndentAfterNewline(
+        lineBeforeCursor: String,
+        language: String,
+        tabSize: Int = 4
+    ): String {
+        val baseIndent = lineBeforeCursor.takeWhile { it == ' ' || it == '	' }
+        val trimmed = lineBeforeCursor.trimEnd()
+        val needsExtra = when {
+            trimmed.endsWith("{") || trimmed.endsWith("(") || trimmed.endsWith("[") -> true
+            language in setOf("python", "yaml", "yml") && trimmed.endsWith(":") -> true
+            else -> false
+        }
+        return if (needsExtra) {
+            baseIndent + " ".repeat(tabSize)
+        } else {
+            baseIndent
+        }
     }
 
     /**

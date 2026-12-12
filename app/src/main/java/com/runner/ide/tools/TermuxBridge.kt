@@ -97,6 +97,129 @@ object TermuxBridge {
         return "Termux$version, $permission"
     }
 
+    /**
+     * Выполняет команду в Termux и возвращает структурированный [TermuxResult].
+     * При ошибке запуска/прав возвращает [TermuxResult] с ненулевым [TermuxResult.exitCode] и описанием в [TermuxResult.errMsg].
+     */
+    suspend fun runRaw(
+        context: Context,
+        command: String,
+        workingDir: String? = null,
+        timeoutSeconds: Int = 30,
+        shouldStop: () -> Boolean = { false }
+    ): TermuxResult {
+        if (command.isBlank()) {
+            return TermuxResult("", "", 1, ERRNO_FAILED, "Ошибка: команда не задана.")
+        }
+        if (!isInstalled(context)) {
+            return TermuxResult(
+                "",
+                "",
+                1,
+                ERRNO_FAILED,
+                "Termux не установлен. Установите Termux с F-Droid или GitHub, не из Play Store: старый bootstrap ломает pkg."
+            )
+        }
+        val version = versionName(context)
+        if (!supportsResultCallback(version)) {
+            return TermuxResult(
+                "",
+                "",
+                1,
+                ERRNO_FAILED,
+                "Termux слишком старый ($version). Нужна версия 0.109 или новее, иначе RUN_COMMAND не возвращает результат."
+            )
+        }
+        if (!hasRunCommandPermission(context)) {
+            return TermuxResult(
+                "",
+                "",
+                1,
+                ERRNO_FAILED,
+                "Нет разрешения com.termux.permission.RUN_COMMAND. Откройте настройки Android → Приложения → Runner → Дополнительные разрешения → «Run commands in Termux environment»."
+            )
+        }
+
+        val executionId = nextExecutionId.incrementAndGet()
+        val deferred = CompletableDeferred<TermuxResult>()
+        pending[executionId] = deferred
+
+        val resultIntent = Intent(context, com.runner.ide.service.TermuxResultReceiver::class.java).apply {
+            action = ACTION_RESULT
+            putExtra(EXTRA_EXECUTION_ID, executionId)
+        }
+        val pendingFlags = PendingIntent.FLAG_ONE_SHOT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_MUTABLE
+                } else {
+                    0
+                }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            executionId,
+            resultIntent,
+            pendingFlags
+        )
+
+        val resolvedWorkdir = workingDir?.takeIf { it.isNotBlank() } ?: TERMUX_HOME
+        val intent = Intent().apply {
+            setClassName(TERMUX_PACKAGE, TERMUX_SERVICE)
+            action = ACTION_RUN_COMMAND
+            putExtra(EXTRA_COMMAND_PATH, "$TERMUX_PREFIX/bin/bash")
+            putExtra(EXTRA_ARGUMENTS, arrayOf("-lc", command))
+            putExtra(EXTRA_WORKDIR, resolvedWorkdir)
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_SESSION_ACTION, "0")
+            putExtra(EXTRA_COMMAND_LABEL, "Runner: ${compactCommand(command)}")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, "Команда из Runner")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            pending.remove(executionId)
+            return TermuxResult(
+                "",
+                "",
+                1,
+                ERRNO_FAILED,
+                "Не удалось запустить Termux: ${e.localizedMessage}. Откройте Runner на экране и повторите команду."
+            )
+        }
+
+        return try {
+            val deadline = System.currentTimeMillis() +
+                    (timeoutSeconds + 5).coerceAtLeast(10) * 1000L
+            while (System.currentTimeMillis() < deadline) {
+                if (shouldStop()) {
+                    return TermuxResult(
+                        "",
+                        "",
+                        130,
+                        ERRNO_FAILED,
+                        "Остановлено пользователем. Команда могла продолжить выполняться внутри Termux."
+                    )
+                }
+                val result = withTimeoutOrNull(250L) { deferred.await() }
+                if (result != null) return result
+            }
+            TermuxResult(
+                "",
+                "",
+                124,
+                ERRNO_FAILED,
+                "Ошибка: Termux не вернул результат за $timeoutSeconds сек. Проверьте, что в Termux включён allow-external-apps=true, Termux не убит системой, а команда не ждёт ввода."
+            )
+        } finally {
+            pending.remove(executionId)
+        }
+    }
+
     suspend fun run(
         context: Context,
         command: String,

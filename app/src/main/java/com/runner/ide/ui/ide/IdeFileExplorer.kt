@@ -69,6 +69,7 @@ fun IdeFileExplorer(
     onRefresh: () -> Unit,
     onToggleHidden: () -> Unit,
     onChangeWorkspace: () -> Unit,
+    onOpenQuickOpen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var createFileParent by remember { mutableStateOf<String?>(null) }
@@ -114,6 +115,18 @@ fun IdeFileExplorer(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            IconButton(
+                onClick = onOpenQuickOpen,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Search,
+                    contentDescription = "Быстрый переход к файлу (Ctrl+P)",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
 
             IconButton(

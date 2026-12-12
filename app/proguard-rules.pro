@@ -55,3 +55,7 @@
     public static int d(...);
     public static int i(...);
 }
+
+# --- Sora Editor ---
+-keep class io.github.rosemoe.sora.** { *; }
+-dontwarn io.github.rosemoe.sora.**

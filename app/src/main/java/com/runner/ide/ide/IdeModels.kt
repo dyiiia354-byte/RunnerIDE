@@ -129,12 +129,75 @@ data class IdeTerminalEntry(
 /**
  * Нижняя панель IDE.
  */
+/**
+ * Элемент быстрого перехода к файлу (Ctrl+P).
+ */
+data class IdeQuickOpenItem(
+    val filePath: String,
+    val fileName: String,
+    val relativePath: String,
+    val extension: String = ""
+)
+
+/**
+ * Запись изменённого файла в `git status --porcelain=v1`.
+ */
+data class IdeGitFileEntry(
+    val path: String,
+    val indexStatus: Char,
+    val workTreeStatus: Char,
+    val originalPath: String? = null
+) {
+    val isUntracked: Boolean get() = indexStatus == '?' && workTreeStatus == '?'
+    val isStaged: Boolean get() = !isUntracked && indexStatus != ' '
+    val hasUnstaged: Boolean get() = !isUntracked && workTreeStatus != ' '
+    val isConflict: Boolean get() =
+        indexStatus == 'U' || workTreeStatus == 'U' ||
+            (indexStatus == 'A' && workTreeStatus == 'A') ||
+            (indexStatus == 'D' && workTreeStatus == 'D')
+
+    val displayBadge: String
+        get() = when {
+            isUntracked -> "?"
+            isConflict -> "!"
+            isStaged && hasUnstaged -> "${indexStatus}${workTreeStatus}"
+            isStaged -> indexStatus.toString()
+            else -> workTreeStatus.toString()
+        }
+}
+
+/**
+ * Ветка Git из `git branch`.
+ */
+data class IdeGitBranch(
+    val name: String,
+    val isCurrent: Boolean,
+    val isRemote: Boolean = false
+)
+
+/**
+ * Состояние Git-репозитория текущей рабочей папки.
+ */
+data class IdeGitStatus(
+    val branch: String? = null,
+    val upstream: String? = null,
+    val ahead: Int = 0,
+    val behind: Int = 0,
+    val entries: List<IdeGitFileEntry> = emptyList(),
+    val isGitRepo: Boolean = false,
+    val errorMessage: String? = null
+) {
+    val stagedEntries: List<IdeGitFileEntry> get() = entries.filter { it.isStaged }
+    val unstagedEntries: List<IdeGitFileEntry> get() = entries.filter { it.hasUnstaged || it.isUntracked }
+}
+
 enum class IdeBottomPanel(val title: String) {
     NONE("Скрыто"),
     TERMINAL("Терминал"),
     AI_ASSISTANT("AI Ассистент"),
     SEARCH("Поиск"),
-    DIFF("Diff")
+    DIFF("Diff"),
+    GIT("Git")
 }
 
 /**
@@ -174,7 +237,16 @@ data class IdeUiState(
     val aiPromptFocusRequestId: Long = 0L,
     val lastFailedTerminalCommand: IdeTerminalCommandRef? = null,
     val awaitingFixRerun: Boolean = false,
-    val pendingAiSubmission: IdePendingAiSubmission? = null
+    val pendingAiSubmission: IdePendingAiSubmission? = null,
+    val showQuickOpen: Boolean = false,
+    val quickOpenQuery: String = "",
+    val quickOpenResults: List<IdeQuickOpenItem> = emptyList(),
+    val gitStatus: IdeGitStatus = IdeGitStatus(),
+    val gitBranches: List<IdeGitBranch> = emptyList(),
+    val gitDiffText: String = "",
+    val gitDiffTitle: String = "",
+    val isGitBusy: Boolean = false,
+    val gitCommitMessage: String = ""
 ) {
     val activeTab: IdeTab?
         get() = openTabs.firstOrNull { it.path == activeTabPath }

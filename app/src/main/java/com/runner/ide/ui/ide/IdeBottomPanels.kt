@@ -22,13 +22,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.ide.IdeBottomPanel
+import com.runner.ide.ide.IdeGitBranch
+import com.runner.ide.ide.IdeGitFileEntry
+import com.runner.ide.ide.IdeGitStatus
 import com.runner.ide.ide.IdeSearchResult
 import com.runner.ide.ide.IdeTab
 import com.runner.ide.ide.IdeTerminalCommandRef
@@ -114,6 +123,21 @@ fun IdeBottomDock(
     onRollbackAiChanges: () -> Unit,
     onRerunFailedCommand: () -> Unit,
     onDismissRerunBanner: () -> Unit,
+    gitStatus: IdeGitStatus = IdeGitStatus(),
+    gitBranches: List<IdeGitBranch> = emptyList(),
+    gitDiffText: String = "",
+    gitDiffTitle: String = "",
+    isGitBusy: Boolean = false,
+    gitCommitMessage: String = "",
+    onRefreshGit: () -> Unit = {},
+    onStageGitFile: (String?) -> Unit = {},
+    onUnstageGitFile: (String) -> Unit = {},
+    onShowGitDiff: (filePath: String?, staged: Boolean) -> Unit = { _, _ -> },
+    onClearGitDiff: () -> Unit = {},
+    onGitCommitMessageChange: (String) -> Unit = {},
+    onCommitGit: () -> Unit = {},
+    onCheckoutGitBranch: (branchName: String, createNew: Boolean) -> Unit = { _, _ -> },
+    onOpenGitFile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val dirtyCount = remember(openTabs) { openTabs.count { it.isDirty } }
@@ -154,32 +178,44 @@ fun IdeBottomDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            BottomPanelTab(
-                label = "Терминал",
-                selected = activePanel == IdeBottomPanel.TERMINAL,
-                badge = if (isRunningCommand) "…" else null,
-                onClick = { onSelectPanel(IdeBottomPanel.TERMINAL) }
-            )
-            BottomPanelTab(
-                label = "AI",
-                selected = activePanel == IdeBottomPanel.AI_ASSISTANT,
-                badge = if (isAiRunning) "…" else null,
-                onClick = { onSelectPanel(IdeBottomPanel.AI_ASSISTANT) }
-            )
-            BottomPanelTab(
-                label = "Поиск",
-                selected = activePanel == IdeBottomPanel.SEARCH,
-                badge = if (searchResults.isNotEmpty()) searchResults.size.toString() else null,
-                onClick = { onSelectPanel(IdeBottomPanel.SEARCH) }
-            )
-            BottomPanelTab(
-                label = "Diff",
-                selected = activePanel == IdeBottomPanel.DIFF,
-                badge = if (dirtyCount > 0) dirtyCount.toString() else null,
-                onClick = { onSelectPanel(IdeBottomPanel.DIFF) }
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                BottomPanelTab(
+                    label = "Терминал",
+                    selected = activePanel == IdeBottomPanel.TERMINAL,
+                    badge = if (isRunningCommand) "…" else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.TERMINAL) }
+                )
+                BottomPanelTab(
+                    label = "AI",
+                    selected = activePanel == IdeBottomPanel.AI_ASSISTANT,
+                    badge = if (isAiRunning) "…" else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.AI_ASSISTANT) }
+                )
+                BottomPanelTab(
+                    label = "Поиск",
+                    selected = activePanel == IdeBottomPanel.SEARCH,
+                    badge = if (searchResults.isNotEmpty()) searchResults.size.toString() else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.SEARCH) }
+                )
+                BottomPanelTab(
+                    label = "Diff",
+                    selected = activePanel == IdeBottomPanel.DIFF,
+                    badge = if (dirtyCount > 0) dirtyCount.toString() else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.DIFF) }
+                )
+                BottomPanelTab(
+                    label = "Git",
+                    selected = activePanel == IdeBottomPanel.GIT,
+                    badge = if (gitStatus.entries.isNotEmpty()) gitStatus.entries.size.toString() else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.GIT) }
+                )
+            }
 
             if (activePanel != IdeBottomPanel.NONE) {
                 IconButton(
@@ -244,6 +280,23 @@ fun IdeBottomDock(
                         dirtyTabs = openTabs.filter { it.isDirty },
                         onSaveTab = onSaveTab,
                         onRevertTab = onRevertTab
+                    )
+                    IdeBottomPanel.GIT -> IdeGitPanel(
+                        status = gitStatus,
+                        branches = gitBranches,
+                        diffText = gitDiffText,
+                        diffTitle = gitDiffTitle,
+                        isBusy = isGitBusy,
+                        commitMessage = gitCommitMessage,
+                        onRefresh = onRefreshGit,
+                        onStageFile = onStageGitFile,
+                        onUnstageFile = onUnstageGitFile,
+                        onShowDiff = onShowGitDiff,
+                        onClearDiff = onClearGitDiff,
+                        onCommitMessageChange = onGitCommitMessageChange,
+                        onCommit = onCommitGit,
+                        onCheckoutBranch = onCheckoutGitBranch,
+                        onOpenFile = onOpenGitFile
                     )
                     IdeBottomPanel.NONE -> Unit
                 }
@@ -1330,6 +1383,502 @@ private fun IdeDiffPanel(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun IdeGitPanel(
+    status: IdeGitStatus,
+    branches: List<IdeGitBranch>,
+    diffText: String,
+    diffTitle: String,
+    isBusy: Boolean,
+    commitMessage: String,
+    onRefresh: () -> Unit,
+    onStageFile: (String?) -> Unit,
+    onUnstageFile: (String) -> Unit,
+    onShowDiff: (filePath: String?, staged: Boolean) -> Unit,
+    onClearDiff: () -> Unit,
+    onCommitMessageChange: (String) -> Unit,
+    onCommit: () -> Unit,
+    onCheckoutBranch: (branchName: String, createNew: Boolean) -> Unit,
+    onOpenFile: (String) -> Unit
+) {
+    var branchMenuExpanded by remember { mutableStateOf(false) }
+    var showNewBranchDialog by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
+        // Шапка Git-панели: ветка, переключение, diff, stage all, обновить
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box {
+                Surface(
+                    onClick = { if (status.isGitRepo) branchMenuExpanded = true },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val branchLabel = status.branch ?: "нет ветки"
+                        val syncBadge = buildString {
+                            if (status.ahead > 0) append(" ↑${status.ahead}")
+                            if (status.behind > 0) append(" ↓${status.behind}")
+                        }
+                        Text(
+                            text = "⎇ $branchLabel$syncBadge",
+                            fontFamily = RobotoMono,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (status.isGitRepo) {
+                            Icon(
+                                imageVector = RunnerIcons.KeyboardArrowDown,
+                                contentDescription = "Переключить ветку",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = branchMenuExpanded,
+                    onDismissRequest = { branchMenuExpanded = false }
+                ) {
+                    branches.forEach { branch ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (branch.isCurrent) "✓ ${branch.name}" else branch.name,
+                                    fontFamily = RobotoMono,
+                                    fontSize = TypeScale.caption,
+                                    fontWeight = if (branch.isCurrent) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = {
+                                branchMenuExpanded = false
+                                if (!branch.isCurrent) {
+                                    onCheckoutBranch(branch.name, false)
+                                }
+                            }
+                        )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("+ Новая ветка…", fontSize = TypeScale.caption) },
+                        onClick = {
+                            branchMenuExpanded = false
+                            showNewBranchDialog = true
+                        }
+                    )
+                }
+            }
+
+            if (isBusy) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (diffText.isNotEmpty()) {
+                Surface(
+                    onClick = onClearDiff,
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = "К файлам",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            } else if (status.isGitRepo) {
+                Surface(
+                    onClick = { onShowDiff(null, false) },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = "Diff",
+                        fontSize = 11.sp,
+                        fontFamily = RobotoMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+                if (status.unstagedEntries.isNotEmpty()) {
+                    Surface(
+                        onClick = { onStageFile(null) },
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                    ) {
+                        Text(
+                            text = "Stage all",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Refresh,
+                    contentDescription = "Обновить Git",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+
+        when {
+            !status.errorMessage.isNullOrBlank() -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = status.errorMessage,
+                        fontSize = TypeScale.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            diffText.isNotEmpty() -> {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (diffTitle.isNotBlank()) {
+                        Text(
+                            text = diffTitle,
+                            fontFamily = RobotoMono,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    val highlightedDiff = remember(diffText, isDark) {
+                        highlightCodeSyntax(diffText, "diff", isDark)
+                    }
+                    Text(
+                        text = highlightedDiff,
+                        fontFamily = RobotoMono,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            else -> {
+                val staged = status.stagedEntries
+                val unstaged = status.unstagedEntries
+
+                if (staged.isEmpty() && unstaged.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Рабочее дерево чистое — изменений нет",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (staged.isNotEmpty()) {
+                            item(key = "header_staged") {
+                                Text(
+                                    text = "STAGED (${staged.size})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusSuccess,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            items(staged, key = { "staged_${it.path}" }) { entry ->
+                                GitFileRow(
+                                    entry = entry,
+                                    isStagedRow = true,
+                                    onOpenFile = { onOpenFile(entry.path) },
+                                    onShowDiff = { onShowDiff(entry.path, true) },
+                                    onToggleStage = { onUnstageFile(entry.path) }
+                                )
+                            }
+                        }
+
+                        if (unstaged.isNotEmpty()) {
+                            item(key = "header_unstaged") {
+                                Text(
+                                    text = "ИЗМЕНЕНИЯ (${unstaged.size})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            items(unstaged, key = { "unstaged_${it.path}" }) { entry ->
+                                GitFileRow(
+                                    entry = entry,
+                                    isStagedRow = false,
+                                    onOpenFile = { onOpenFile(entry.path) },
+                                    onShowDiff = { onShowDiff(entry.path, false) },
+                                    onToggleStage = { onStageFile(entry.path) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Поле ввода сообщения коммита и кнопка Commit
+                if (status.isGitRepo) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RunnerShapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BasicTextField(
+                                value = commitMessage,
+                                onValueChange = onCommitMessageChange,
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    fontFamily = RobotoMono,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                decorationBox = { inner ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        if (commitMessage.isEmpty()) {
+                                            Text(
+                                                text = "Сообщение коммита...",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.outline
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                        }
+
+                        val canCommit = commitMessage.isNotBlank() && status.stagedEntries.isNotEmpty() && !isBusy
+                        Surface(
+                            onClick = { if (canCommit) onCommit() },
+                            shape = RunnerShapes.small,
+                            color = if (canCommit) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        ) {
+                            Text(
+                                text = "Коммит",
+                                fontSize = TypeScale.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canCommit) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewBranchDialog) {
+        var newBranchName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewBranchDialog = false },
+            title = { Text("Новая ветка Git") },
+            text = {
+                OutlinedTextField(
+                    value = newBranchName,
+                    onValueChange = { newBranchName = it },
+                    singleLine = true,
+                    placeholder = { Text("feature/my-branch") },
+                    textStyle = TextStyle(fontFamily = RobotoMono, fontSize = TypeScale.body),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newBranchName.trim().isNotEmpty(),
+                    onClick = {
+                        onCheckoutBranch(newBranchName.trim(), true)
+                        showNewBranchDialog = false
+                    }
+                ) {
+                    Text("Создать и переключить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewBranchDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun GitFileRow(
+    entry: IdeGitFileEntry,
+    isStagedRow: Boolean,
+    onOpenFile: () -> Unit,
+    onShowDiff: () -> Unit,
+    onToggleStage: () -> Unit
+) {
+    val badgeColor = when {
+        entry.isUntracked -> MaterialTheme.colorScheme.tertiary
+        isStagedRow -> StatusSuccess
+        entry.workTreeStatus == 'D' -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val isDeleted = entry.indexStatus == 'D' || entry.workTreeStatus == 'D'
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = if (isDeleted) onShowDiff else onOpenFile)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            shape = RunnerShapes.tiny,
+            color = badgeColor.copy(alpha = 0.16f),
+            border = BorderStroke(0.5.dp, badgeColor.copy(alpha = 0.45f))
+        ) {
+            Text(
+                text = entry.displayBadge,
+                fontFamily = RobotoMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = badgeColor,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+        }
+
+        Text(
+            text = entry.path,
+            fontFamily = RobotoMono,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (!entry.isUntracked) {
+            Surface(
+                onClick = onShowDiff,
+                shape = RunnerShapes.tiny,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Text(
+                    text = "Diff",
+                    fontSize = 10.sp,
+                    fontFamily = RobotoMono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Surface(
+            onClick = onToggleStage,
+            shape = RunnerShapes.tiny,
+            color = if (isStagedRow) {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+            }
+        ) {
+            Text(
+                text = if (isStagedRow) "−" else "+",
+                fontFamily = RobotoMono,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isStagedRow) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+            )
         }
     }
 }

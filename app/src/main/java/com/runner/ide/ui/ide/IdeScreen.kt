@@ -42,9 +42,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.runner.ide.ide.IdeBottomPanel
 import com.runner.ide.ide.IdeDeleteConfirmation
 import com.runner.ide.ide.IdePendingAiSubmission
+import com.runner.ide.ide.IdeQuickOpenItem
 import com.runner.ide.ide.IdeTab
 import com.runner.ide.ide.IdeViewModel
 import com.runner.ide.ide.IdeWorkspaceManager
@@ -126,6 +138,7 @@ fun IdeScreen(
     // Умный BackHandler: сначала закрываем поиск/панель, потом возвращаемся в чат
     BackHandler(enabled = !isSplitView) {
         when {
+            ideState.showQuickOpen -> ideViewModel.dismissQuickOpen()
             ideState.showFindInFile -> ideViewModel.toggleFindInFile()
             ideState.activeBottomPanel != IdeBottomPanel.NONE ->
                 ideViewModel.selectBottomPanel(ideState.activeBottomPanel)
@@ -137,6 +150,17 @@ fun IdeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    event.isCtrlPressed &&
+                    event.key == Key.P
+                ) {
+                    ideViewModel.openQuickOpen()
+                    true
+                } else {
+                    false
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -149,6 +173,7 @@ fun IdeScreen(
             dirtyCount = ideState.dirtyTabCount,
             onToggleExplorer = { ideViewModel.toggleExplorer() },
             onOpenWorkspaceSheet = { showFolderSheet = true },
+            onOpenQuickOpen = { ideViewModel.openQuickOpen() },
             onOpenLocalhostPreview = { showLocalhostDialog = true },
             onRun = { ideViewModel.runActiveFile(appSettings) },
             onSave = { ideViewModel.saveActiveFile() },
@@ -232,6 +257,7 @@ fun IdeScreen(
                         onRefresh = { ideViewModel.refreshTree() },
                         onToggleHidden = { ideViewModel.toggleHiddenFiles() },
                         onChangeWorkspace = { showFolderSheet = true },
+                        onOpenQuickOpen = { ideViewModel.openQuickOpen() },
                         modifier = Modifier.width(250.dp)
                     )
                     VerticalDivider(
@@ -328,7 +354,8 @@ fun IdeScreen(
                             },
                             onRefresh = { ideViewModel.refreshTree() },
                             onToggleHidden = { ideViewModel.toggleHiddenFiles() },
-                            onChangeWorkspace = { showFolderSheet = true }
+                            onChangeWorkspace = { showFolderSheet = true },
+                            onOpenQuickOpen = { ideViewModel.openQuickOpen() }
                         )
                     }
                 }
@@ -393,6 +420,27 @@ fun IdeScreen(
             },
             onDismissRerunBanner = {
                 ideViewModel.dismissFixRerunBanner()
+            },
+            gitStatus = ideState.gitStatus,
+            gitBranches = ideState.gitBranches,
+            gitDiffText = ideState.gitDiffText,
+            gitDiffTitle = ideState.gitDiffTitle,
+            isGitBusy = ideState.isGitBusy,
+            gitCommitMessage = ideState.gitCommitMessage,
+            onRefreshGit = { ideViewModel.refreshGitStatus() },
+            onStageGitFile = { filePath -> ideViewModel.stageGitFile(filePath) },
+            onUnstageGitFile = { filePath -> ideViewModel.unstageGitFile(filePath) },
+            onShowGitDiff = { filePath, staged -> ideViewModel.showGitDiff(filePath, staged) },
+            onClearGitDiff = { ideViewModel.clearGitDiff() },
+            onGitCommitMessageChange = { ideViewModel.updateGitCommitMessage(it) },
+            onCommitGit = { ideViewModel.commitGitChanges() },
+            onCheckoutGitBranch = { branch, createNew -> ideViewModel.checkoutGitBranch(branch, createNew) },
+            onOpenGitFile = { relPath ->
+                val workspaceDir = java.io.File(ideState.workspaceRoot)
+                val gitRoot = com.runner.ide.ide.IdeGitManager.findGitRoot(workspaceDir) ?: workspaceDir
+                val candidate = java.io.File(gitRoot, relPath)
+                val target = if (candidate.exists()) candidate else java.io.File(workspaceDir, relPath)
+                ideViewModel.openFile(target.absolutePath, closeExplorerOnMobile = true)
             }
         )
 
@@ -402,6 +450,7 @@ fun IdeScreen(
             gitBranch = ideState.gitBranch,
             fontSizeSp = ideState.editorFontSizeSp,
             wordWrap = ideState.wordWrap,
+            onClickGitBranch = { ideViewModel.selectBottomPanel(IdeBottomPanel.GIT) },
             onDecreaseFont = { ideViewModel.changeFontSize(-1) },
             onIncreaseFont = { ideViewModel.changeFontSize(1) },
             onToggleWrap = { ideViewModel.toggleWordWrap() }
@@ -449,6 +498,17 @@ fun IdeScreen(
                 mainViewModel.updateAppSettings { copy(autoApproveInWorkingDir = enabled) }
             },
             onDismiss = { showFolderSheet = false }
+        )
+    }
+
+    // Быстрый переход к файлу (Ctrl+P)
+    if (ideState.showQuickOpen) {
+        IdeQuickOpenDialog(
+            query = ideState.quickOpenQuery,
+            results = ideState.quickOpenResults,
+            onQueryChange = { ideViewModel.updateQuickOpenQuery(it) },
+            onSelectItem = { ideViewModel.openQuickOpenItem(it) },
+            onDismiss = { ideViewModel.dismissQuickOpen() }
         )
     }
 
@@ -678,6 +738,7 @@ private fun IdeTopToolbar(
     dirtyCount: Int,
     onToggleExplorer: () -> Unit,
     onOpenWorkspaceSheet: () -> Unit,
+    onOpenQuickOpen: () -> Unit,
     onOpenLocalhostPreview: () -> Unit,
     onRun: () -> Unit,
     onSave: () -> Unit,
@@ -726,6 +787,16 @@ private fun IdeTopToolbar(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Кнопка быстрого перехода к файлу (Ctrl+P)
+        IconButton(onClick = onOpenQuickOpen, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = RunnerIcons.FolderSpecial,
+                contentDescription = "Быстрый переход к файлу (Ctrl+P)",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
 
@@ -966,6 +1037,7 @@ private fun IdeStatusBar(
     gitBranch: String?,
     fontSizeSp: Int,
     wordWrap: Boolean,
+    onClickGitBranch: () -> Unit,
     onDecreaseFont: () -> Unit,
     onIncreaseFont: () -> Unit,
     onToggleWrap: () -> Unit
@@ -988,7 +1060,10 @@ private fun IdeStatusBar(
                 fontFamily = RobotoMono,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable(onClick = onClickGitBranch)
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
             )
         }
 
@@ -1061,6 +1136,135 @@ private fun IdeStatusBar(
                     .clickable(onClick = onIncreaseFont)
                     .padding(horizontal = 3.dp)
             )
+        }
+    }
+}
+
+
+@Composable
+private fun IdeQuickOpenDialog(
+    query: String,
+    results: List<IdeQuickOpenItem>,
+    onQueryChange: (String) -> Unit,
+    onSelectItem: (IdeQuickOpenItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RunnerShapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 6.dp,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        placeholder = { Text("Перейти к файлу (Ctrl+P)...") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                results.firstOrNull()?.let(onSelectItem)
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester)
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = RunnerIcons.Close,
+                            contentDescription = "Закрыть",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                if (results.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (query.isBlank()) "Файлы проекта не найдены" else "Ничего не найдено по запросу «$query»",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        items(results, key = { it.filePath }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectItem(item) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FileTypeBadge(fileName = item.fileName)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.fileName,
+                                        fontSize = TypeScale.caption,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (item.relativePath != item.fileName) {
+                                        Text(
+                                            text = item.relativePath,
+                                            fontFamily = RobotoMono,
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.outline,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

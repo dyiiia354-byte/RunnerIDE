@@ -306,6 +306,10 @@ dependencies {
     // MaterialKolor — генерация Material Design 3 ColorScheme из seed-цветов через Google Material Color Utilities
     implementation("com.materialkolor:material-kolor:1.7.1")
 
+    // Sora Editor — высокопроизводительный редактор кода (тысячи строк, сворачивание блоков, скобки, автоотступы)
+    implementation(platform("io.github.Rosemoe.sora-editor:bom:0.23.6"))
+    implementation("io.github.Rosemoe.sora-editor:editor")
+
     // Testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
