@@ -470,7 +470,6 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: "Runner IDE ${{ steps.ver.outputs.tag }}"
           generate_release_notes: true
-          generate_release_notes: true
           body: |
             Автоматическая сборка APK мобильной AI-IDE Runner IDE (ответвление экосистемы Runner) для Android.
 
