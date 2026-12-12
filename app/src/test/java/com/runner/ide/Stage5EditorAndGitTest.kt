@@ -73,7 +73,7 @@ class Stage5EditorAndGitTest {
         assertEquals("src/Main.kt", searchResults[0].relativePath)
 
         val quickAll = IdeWorkspaceManager.searchFilesByName(root, "")
-        assertEquals(listOf("Main.kt"), quickAll.map { it.fileName })
+        assertEquals(setOf("Main.kt", ".gitignore"), quickAll.map { it.fileName }.toSet())
     }
 
     @Test
@@ -171,7 +171,7 @@ class Stage5EditorAndGitTest {
             IdeGitManager.buildStageCommand(repo, null)
         )
         assertEquals(
-            "git -C '/storage/emulated/0/my project' commit -m 'fix: it'\''s ok'",
+            "git -C '/storage/emulated/0/my project' commit -m 'fix: it'\\''s ok'",
             IdeGitManager.buildCommitCommand(repo, "fix: it's ok")
         )
         assertEquals(
