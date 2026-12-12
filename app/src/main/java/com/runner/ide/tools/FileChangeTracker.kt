@@ -4,6 +4,7 @@ import com.runner.ide.data.FileChange
 import com.runner.ide.data.FileChangeKind
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 /**
  * Считает, что именно изменила файловая операция агента или IDE.
@@ -27,6 +28,152 @@ object FileChangeTracker {
         "create_archive",
         "organize_downloads"
     )
+
+    enum class CheckpointStatus {
+        RECORDING,
+        PENDING_REVIEW,
+        ACCEPTED,
+        ROLLED_BACK
+    }
+
+    /**
+     * Группа файловых изменений, накопленных за одну задачу AI-агента.
+     * Связана с [TrashStore] через [groupId], что позволяет откатить всю задачу одним нажатием.
+     */
+    data class TaskCheckpoint(
+        val groupId: String,
+        val startedAt: Long,
+        val finishedAt: Long? = null,
+        val changes: List<FileChange> = emptyList(),
+        val trashEntryIds: List<String> = emptyList(),
+        val createdPaths: List<String> = emptyList(),
+        val status: CheckpointStatus = CheckpointStatus.RECORDING
+    ) {
+        val changeCount: Int get() = changes.size
+        val distinctFileCount: Int get() = changes.map { it.path }.distinct().size
+        val totalLinesAdded: Int get() = changes.sumOf { it.linesAdded ?: 0 }
+        val totalLinesRemoved: Int get() = changes.sumOf { it.linesRemoved ?: 0 }
+        val hasRevertibleChanges: Boolean
+            get() = trashEntryIds.isNotEmpty() || createdPaths.isNotEmpty()
+    }
+
+    @Volatile
+    private var activeCheckpoint: TaskCheckpoint? = null
+
+    /**
+     * Открывает новый чекпоинт задачи и включает группировку операций в [TrashStore].
+     */
+    @Synchronized
+    fun beginTaskCheckpoint(groupId: String = newGroupId()): TaskCheckpoint {
+        val checkpoint = TaskCheckpoint(
+            groupId = groupId,
+            startedAt = System.currentTimeMillis(),
+            status = CheckpointStatus.RECORDING
+        )
+        activeCheckpoint = checkpoint
+        TrashStore.beginGroup(groupId)
+        return checkpoint
+    }
+
+    /**
+     * Добавляет изменение файла в текущий активный чекпоинт.
+     * Для вновь созданных файлов и папок автоматически фиксирует [TrashStore.recordCreate],
+     * чтобы полный откат задачи удалял их обратно.
+     */
+    @Synchronized
+    fun recordTaskChange(
+        change: FileChange,
+        trashEntryId: String? = null
+    ): TaskCheckpoint? {
+        val current = activeCheckpoint ?: return null
+        var resolvedTrashId = trashEntryId
+        val nextCreatedPaths = current.createdPaths.toMutableList()
+
+        val isNewlyCreated = change.kind == FileChangeKind.CREATED ||
+            change.kind == FileChangeKind.DIR_CREATED ||
+            change.kind == FileChangeKind.COPIED
+
+        if (isNewlyCreated && resolvedTrashId == null) {
+            val createdFile = File(change.path)
+            if (createdFile.exists() && !TrashStore.isTrashPath(createdFile)) {
+                resolvedTrashId = TrashStore.recordCreate(createdFile, groupIdOverride = current.groupId)?.id
+                if (change.path !in nextCreatedPaths) {
+                    nextCreatedPaths += change.path
+                }
+            }
+        }
+
+        val nextTrashIds = if (resolvedTrashId != null && resolvedTrashId !in current.trashEntryIds) {
+            current.trashEntryIds + resolvedTrashId
+        } else {
+            current.trashEntryIds
+        }
+
+        val updated = current.copy(
+            changes = current.changes + change,
+            trashEntryIds = nextTrashIds,
+            createdPaths = nextCreatedPaths
+        )
+        activeCheckpoint = updated
+        return updated
+    }
+
+    /**
+     * Завершает активный чекпоинт задачи и возвращает его для панели ревью.
+     */
+    @Synchronized
+    fun finishTaskCheckpoint(): TaskCheckpoint? {
+        val current = activeCheckpoint ?: return null
+        activeCheckpoint = null
+        TrashStore.endGroup(current.groupId)
+        val finishedAt = System.currentTimeMillis()
+        val groupEntries = TrashStore.listByGroup(current.groupId)
+        val mergedTrashIds = (current.trashEntryIds + groupEntries.map { it.id }).distinct()
+        val hasChanges = current.changes.isNotEmpty() || mergedTrashIds.isNotEmpty() || current.createdPaths.isNotEmpty()
+        return current.copy(
+            finishedAt = finishedAt,
+            trashEntryIds = mergedTrashIds,
+            status = if (hasChanges) CheckpointStatus.PENDING_REVIEW else CheckpointStatus.ACCEPTED
+        )
+    }
+
+    /**
+     * Полный откат всех изменений чекпоинта одним вызовом.
+     */
+    @Synchronized
+    fun rollbackTaskCheckpoint(checkpoint: TaskCheckpoint): TrashStore.RestoreOutcome {
+        val groupOutcome = TrashStore.restoreGroup(checkpoint.groupId)
+        var restored = groupOutcome.restored
+        var failed = groupOutcome.failed
+        val renamedTo = groupOutcome.renamedTo.toMutableList()
+
+        // Страховочная очистка созданных путей, если запись в manifest уже отсутствовала
+        checkpoint.createdPaths.asReversed().forEach { path ->
+            val file = File(path)
+            if (file.exists() && !TrashStore.isTrashPath(file)) {
+                val ok = try {
+                    if (file.isDirectory) file.deleteRecursively() else file.delete()
+                } catch (_: Exception) {
+                    false
+                }
+                if (ok) restored++ else failed++
+            }
+        }
+        return TrashStore.RestoreOutcome(restored, failed, renamedTo)
+    }
+
+    @Synchronized
+    fun activeTaskCheckpoint(): TaskCheckpoint? = activeCheckpoint
+
+    @Synchronized
+    internal fun resetTaskCheckpointForTest() {
+        activeCheckpoint?.let { TrashStore.endGroup(it.groupId) }
+        activeCheckpoint = null
+        TrashStore.endGroup()
+    }
+
+    private fun newGroupId(): String =
+        "task-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6)
 
     class Probe internal constructor(
         val tool: String,

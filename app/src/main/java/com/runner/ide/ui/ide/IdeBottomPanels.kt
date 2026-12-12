@@ -37,21 +37,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.ide.IdeBottomPanel
 import com.runner.ide.ide.IdeSearchResult
 import com.runner.ide.ide.IdeTab
+import com.runner.ide.ide.IdeTerminalCommandRef
 import com.runner.ide.ide.IdeTerminalEntry
 import com.runner.ide.ide.IdeTerminalMode
 import com.runner.ide.ide.IdeWorkspaceManager
+import com.runner.ide.tools.FileChangeTracker
 import com.runner.ide.ui.ChatMessage
 import com.runner.ide.ui.MessageRole
 import com.runner.ide.ui.components.RunnerIcons
@@ -60,6 +66,7 @@ import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.StatusSuccess
 import com.runner.ide.ui.theme.TypeScale
+import com.runner.ide.util.PluralUtils
 import com.runner.ide.util.StoragePathUtils
 
 /**
@@ -82,18 +89,29 @@ fun IdeBottomDock(
     aiStreamingText: String,
     isAiRunning: Boolean,
     aiStatus: String,
+    aiPromptDraft: String,
+    aiPromptFocusRequestId: Long,
+    reviewCheckpoint: FileChangeTracker.TaskCheckpoint?,
+    lastFailedCommand: IdeTerminalCommandRef?,
+    awaitingFixRerun: Boolean,
     onSelectPanel: (IdeBottomPanel) -> Unit,
     onSelectTerminalMode: (IdeTerminalMode) -> Unit,
     onRunCommand: (String) -> Unit,
     onStopCommand: () -> Unit,
     onClearTerminal: () -> Unit,
+    onFixErrorInAi: (IdeTerminalEntry) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenSearchResult: (IdeSearchResult) -> Unit,
     onSaveTab: (String) -> Unit,
     onRevertTab: (String) -> Unit,
-    onSendAiPrompt: (String) -> Unit,
+    onAiPromptDraftChange: (String) -> Unit,
+    onSendAiPrompt: (String, Boolean) -> Unit,
     onStopAi: () -> Unit,
     onOpenFullChat: () -> Unit,
+    onAcceptAiChanges: () -> Unit,
+    onRollbackAiChanges: () -> Unit,
+    onRerunFailedCommand: () -> Unit,
+    onDismissRerunBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dirtyCount = remember(openTabs) { openTabs.count { it.isDirty } }
@@ -107,6 +125,23 @@ fun IdeBottomDock(
             thickness = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         )
+
+        // Панель ревью правок AI («Принять» / «Откатить правки AI» / «Перезапустить»)
+        if (!isAiRunning && (reviewCheckpoint != null || (awaitingFixRerun && lastFailedCommand != null))) {
+            IdeAiReviewBar(
+                checkpoint = reviewCheckpoint,
+                lastFailedCommand = lastFailedCommand,
+                isRunningCommand = isRunningCommand,
+                onAccept = onAcceptAiChanges,
+                onRollback = onRollbackAiChanges,
+                onRerun = onRerunFailedCommand,
+                onDismiss = onDismissRerunBanner
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            )
+        }
 
         // Заголовок вкладок нижней панели
         Row(
@@ -179,7 +214,8 @@ fun IdeBottomDock(
                         onSelectMode = onSelectTerminalMode,
                         onRunCommand = onRunCommand,
                         onStopCommand = onStopCommand,
-                        onClear = onClearTerminal
+                        onClear = onClearTerminal,
+                        onFixErrorInAi = onFixErrorInAi
                     )
                     IdeBottomPanel.AI_ASSISTANT -> IdeAiAssistantPanel(
                         activeTab = activeTab,
@@ -187,6 +223,9 @@ fun IdeBottomDock(
                         streamingText = aiStreamingText,
                         isRunning = isAiRunning,
                         status = aiStatus,
+                        promptDraft = aiPromptDraft,
+                        focusRequestId = aiPromptFocusRequestId,
+                        onPromptDraftChange = onAiPromptDraftChange,
                         onSendPrompt = onSendAiPrompt,
                         onStop = onStopAi,
                         onOpenFullChat = onOpenFullChat
@@ -260,6 +299,162 @@ private fun BottomPanelTab(
 }
 
 @Composable
+private fun IdeAiReviewBar(
+    checkpoint: FileChangeTracker.TaskCheckpoint?,
+    lastFailedCommand: IdeTerminalCommandRef?,
+    isRunningCommand: Boolean,
+    onAccept: () -> Unit,
+    onRollback: () -> Unit,
+    onRerun: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val summaryText = remember(checkpoint, lastFailedCommand) {
+        when {
+            checkpoint != null -> {
+                val filesCount = checkpoint.distinctFileCount.coerceAtLeast(checkpoint.changeCount)
+                val filesLabel = PluralUtils.pluralize(filesCount, "файл", "файла", "файлов")
+                val added = checkpoint.totalLinesAdded
+                val removed = checkpoint.totalLinesRemoved
+                val delta = if (added > 0 || removed > 0) " (+$added −$removed)" else ""
+                "Правки AI: $filesLabel$delta"
+            }
+            lastFailedCommand != null -> "Готово к проверке: ${lastFailedCommand.command}"
+            else -> "Правки AI"
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.32f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = RunnerIcons.SmartToy,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = summaryText,
+                fontSize = TypeScale.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (checkpoint == null) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(22.dp)) {
+                    Icon(
+                        imageVector = RunnerIcons.Close,
+                        contentDescription = "Скрыть",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (checkpoint != null) {
+                Surface(
+                    onClick = onAccept,
+                    shape = RunnerShapes.small,
+                    color = StatusSuccess.copy(alpha = 0.18f),
+                    border = BorderStroke(0.5.dp, StatusSuccess.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Check,
+                            contentDescription = null,
+                            tint = StatusSuccess,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Принять",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StatusSuccess
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onRollback,
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.Undo,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Откатить правки AI",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+
+            if (lastFailedCommand != null) {
+                Surface(
+                    onClick = { if (!isRunningCommand) onRerun() },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.RestartAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Перезапустить",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun IdeTerminalPanel(
     mode: IdeTerminalMode,
     entries: List<IdeTerminalEntry>,
@@ -269,7 +464,8 @@ private fun IdeTerminalPanel(
     onSelectMode: (IdeTerminalMode) -> Unit,
     onRunCommand: (String) -> Unit,
     onStopCommand: () -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onFixErrorInAi: (IdeTerminalEntry) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -385,6 +581,34 @@ private fun IdeTerminalPanel(
                                 MaterialTheme.colorScheme.onSurface
                             }
                         )
+                    }
+                    if (entry.isError && !entry.isStreaming) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            onClick = { onFixErrorInAi(entry) },
+                            shape = RunnerShapes.small,
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = RunnerIcons.BugReport,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Починить в AI",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -544,11 +768,41 @@ private fun IdeAiAssistantPanel(
     streamingText: String,
     isRunning: Boolean,
     status: String,
-    onSendPrompt: (String) -> Unit,
+    promptDraft: String,
+    focusRequestId: Long,
+    onPromptDraftChange: (String) -> Unit,
+    onSendPrompt: (String, Boolean) -> Unit,
     onStop: () -> Unit,
     onOpenFullChat: () -> Unit
 ) {
-    var prompt by remember { mutableStateOf("") }
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(promptDraft, TextRange(promptDraft.length)))
+    }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(promptDraft) {
+        if (fieldValue.text != promptDraft) {
+            fieldValue = TextFieldValue(
+                text = promptDraft,
+                selection = TextRange(promptDraft.length)
+            )
+        }
+    }
+
+    LaunchedEffect(focusRequestId) {
+        if (focusRequestId > 0L) {
+            fieldValue = TextFieldValue(
+                text = promptDraft,
+                selection = TextRange(promptDraft.length)
+            )
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Exception) {
+                // Фокус может быть временно недоступен до первого layout
+            }
+        }
+    }
+
     val visibleMessages = remember(messages) {
         messages
             .filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT || it.role == MessageRole.SYSTEM_INFO }
@@ -563,7 +817,7 @@ private fun IdeAiAssistantPanel(
         }
     }
 
-    fun sendWithFileContext(instruction: String) {
+    fun sendWithFileContext(instruction: String, clearDraft: Boolean) {
         val tab = activeTab
         val fullPrompt = if (tab != null && tab.loadError == null) {
             val snippet = tab.content.take(12_000)
@@ -578,7 +832,7 @@ private fun IdeAiAssistantPanel(
         } else {
             instruction
         }
-        onSendPrompt(fullPrompt)
+        onSendPrompt(fullPrompt, clearDraft)
     }
 
     Column(
@@ -603,7 +857,7 @@ private fun IdeAiAssistantPanel(
             )
             actions.forEach { (label, instruction) ->
                 Surface(
-                    onClick = { if (!isRunning) sendWithFileContext(instruction) },
+                    onClick = { if (!isRunning) sendWithFileContext(instruction, clearDraft = false) },
                     shape = RunnerShapes.small,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                 ) {
@@ -739,26 +993,24 @@ private fun IdeAiAssistantPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             BasicTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                singleLine = true,
+                value = fieldValue,
+                onValueChange = { next ->
+                    fieldValue = next
+                    if (next.text != promptDraft) {
+                        onPromptDraftChange(next.text)
+                    }
+                },
+                singleLine = false,
+                maxLines = 4,
                 textStyle = TextStyle(
                     fontSize = TypeScale.label,
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(
-                    onSend = {
-                        if (prompt.isNotBlank() && !isRunning) {
-                            sendWithFileContext(prompt.trim())
-                            prompt = ""
-                        }
-                    }
-                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 decorationBox = { inner ->
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        if (prompt.isEmpty()) {
+                        if (fieldValue.text.isEmpty()) {
                             Text(
                                 text = if (activeTab != null) {
                                     "Задача для AI по ${activeTab.name}..."
@@ -772,7 +1024,9 @@ private fun IdeAiAssistantPanel(
                         inner()
                     }
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester)
             )
 
             if (isRunning) {
@@ -786,17 +1040,16 @@ private fun IdeAiAssistantPanel(
                 }
             } else {
                 IconButton(
-                    enabled = prompt.isNotBlank(),
+                    enabled = fieldValue.text.isNotBlank(),
                     onClick = {
-                        sendWithFileContext(prompt.trim())
-                        prompt = ""
+                        sendWithFileContext(fieldValue.text.trim(), clearDraft = true)
                     },
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         imageVector = RunnerIcons.ArrowUpward,
                         contentDescription = "Отправить AI",
-                        tint = if (prompt.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        tint = if (fieldValue.text.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(18.dp)
                     )
                 }

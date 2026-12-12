@@ -4164,9 +4164,10 @@ private fun TrashEntryRow(entry: TrashStore.TrashEntry, onRestore: () -> Unit) {
                 text = when (entry.kind) {
                     TrashStore.EntryKind.MOVE -> "ПЕРЕМЕЩЕНИЕ"
                     TrashStore.EntryKind.OVERWRITE -> "ПЕРЕЗАПИСЬ"
+                    TrashStore.EntryKind.CREATE -> "СОЗДАНИЕ"
                     TrashStore.EntryKind.DELETE -> "УДАЛЕНИЕ"
                 },
-                color = if (entry.isMove) {
+                color = if (entry.isMove || entry.isCreate) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 } else {
                     MaterialTheme.colorScheme.error

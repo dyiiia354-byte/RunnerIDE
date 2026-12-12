@@ -75,6 +75,7 @@ object IdeWorkspaceManager {
 
     private const val MAX_MYERS_EDIT_DISTANCE = 2000
     private const val DIFF_CONTEXT_LINES = 2
+    private const val MAX_TERMINAL_FIX_OUTPUT_CHARS = 6_000
 
     private enum class DiffOpKind { EQUAL, DELETE, INSERT }
 
@@ -581,6 +582,42 @@ object IdeWorkspaceManager {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Формирует структурированный контекст ошибки терминала для подстановки в поле ввода AI-панели.
+     * Не отправляет запрос автоматически — пользователь может дописать уточнение и отправить сам.
+     */
+    fun buildTerminalFixPrompt(
+        entry: IdeTerminalEntry,
+        activeTab: IdeTab?,
+        maxOutputChars: Int = MAX_TERMINAL_FIX_OUTPUT_CHARS
+    ): String {
+        val rawOutput = entry.output.trim()
+        val boundedOutput = if (rawOutput.length > maxOutputChars) {
+            "…(начало вывода обрезано)
+" + rawOutput.takeLast(maxOutputChars)
+        } else {
+            rawOutput.ifEmpty { "(вывод отсутствует)" }
+        }
+        val backendLabel = if (entry.usedTermux) "Termux" else "sh"
+
+        return buildString {
+            appendLine("Почини ошибку выполнения команды в терминале:")
+            appendLine("Команда: `${entry.command}` ($backendLabel)")
+            if (entry.workingDir.isNotBlank()) {
+                appendLine("Рабочая папка (cwd): `${entry.workingDir}`")
+            }
+            if (activeTab != null && activeTab.loadError == null) {
+                appendLine("Активный файл: `${activeTab.path}` (${activeTab.language}, строка ${activeTab.cursorLine})")
+            }
+            appendLine()
+            appendLine("Вывод / стектрейс ошибки:")
+            appendLine("```")
+            appendLine(boundedOutput)
+            appendLine("```")
+            append("Уточнение: ")
         }
     }
 

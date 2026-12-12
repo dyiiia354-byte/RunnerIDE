@@ -72,13 +72,18 @@ object TrashStore {
 
     private const val KIND_MOVE = "move"
     private const val KIND_OVERWRITE = "overwrite"
+    private const val KIND_CREATE = "create"
 
     /** Подмена корня корзины для JVM unit-тестов (в продакшене всегда null). */
     @Volatile
     internal var rootOverrideForTest: File? = null
 
-    /** Вид записи: удаление (объект в корзине), перемещение или перезапись. */
-    enum class EntryKind { DELETE, MOVE, OVERWRITE }
+    /** Идентификатор активной группы операций (чекпоинт задачи AI). */
+    @Volatile
+    private var activeGroupId: String? = null
+
+    /** Вид записи: удаление (объект в корзине), перемещение, перезапись или создание нового файла/папки. */
+    enum class EntryKind { DELETE, MOVE, OVERWRITE, CREATE }
 
     /**
      * Объект операции.
@@ -109,7 +114,9 @@ object TrashStore {
          * Перезапись так вывести нельзя: прежняя версия лежит в корзине
          * (`storedInTrash = true`), но файл на месте, и откат у неё другой.
          */
-        val declaredKind: EntryKind? = null
+        val declaredKind: EntryKind? = null,
+        /** Идентификатор группы операций (чекпоинта AI-задачи), в рамках которой создана запись. */
+        val groupId: String? = null
     ) {
         val fileCount: Int get() = items.sumOf { it.fileCount }
 
@@ -120,6 +127,7 @@ object TrashStore {
 
         val isMove: Boolean get() = kind == EntryKind.MOVE
         val isOverwrite: Boolean get() = kind == EntryKind.OVERWRITE
+        val isCreate: Boolean get() = kind == EntryKind.CREATE
     }
 
     data class TrashResult(
@@ -139,6 +147,7 @@ object TrashStore {
     data class UndoRef(val entryId: String, val kind: EntryKind) {
         val isMove: Boolean get() = kind == EntryKind.MOVE
         val isOverwrite: Boolean get() = kind == EntryKind.OVERWRITE
+        val isCreate: Boolean get() = kind == EntryKind.CREATE
     }
 
     private sealed interface ManifestRead {
@@ -164,6 +173,25 @@ object TrashStore {
         return path == rootPath || path.startsWith("$rootPath${File.separator}") || path.startsWith("$rootPath/")
     }
 
+    // --- Группировка операций (чекпоинт задачи) ---
+
+    /** Открывает группу операций: все последующие записи в корзину получат [groupId]. */
+    @Synchronized
+    fun beginGroup(groupId: String) {
+        activeGroupId = groupId.trim().ifEmpty { null }
+    }
+
+    /** Закрывает активную группу операций (если [groupId] задан — закрывает только при совпадении). */
+    @Synchronized
+    fun endGroup(groupId: String? = null) {
+        if (groupId == null || activeGroupId == groupId) {
+            activeGroupId = null
+        }
+    }
+
+    /** Текущий идентификатор активной группы операций, либо null. */
+    fun currentGroupId(): String? = activeGroupId
+
     // --- Чтение состояния ---
 
     /** Записи журнала, новые сверху. */
@@ -171,6 +199,16 @@ object TrashStore {
     fun list(): List<TrashEntry> = when (val res = readManifestResult()) {
         is ManifestRead.Ok -> res.entries.sortedByDescending { it.at }
         ManifestRead.ReadError -> emptyList()
+    }
+
+    /** Записи конкретной группы (чекпоинта), от новых к старым для корректного обратного отката. */
+    @Synchronized
+    fun listByGroup(groupId: String): List<TrashEntry> {
+        if (groupId.isBlank()) return emptyList()
+        return when (val res = readManifestResult()) {
+            is ManifestRead.Ok -> res.entries.filter { it.groupId == groupId }
+            ManifestRead.ReadError -> emptyList()
+        }
     }
 
     /** Сколько места занимает корзина. Записи о перемещениях не считаются. */
@@ -262,7 +300,8 @@ object TrashStore {
             id = id,
             at = System.currentTimeMillis(),
             items = items,
-            totalBytes = items.sumOf { it.sizeBytes }
+            totalBytes = items.sumOf { it.sizeBytes },
+            groupId = activeGroupId
         )
 
         manifest.add(0, entry)
@@ -330,7 +369,8 @@ object TrashStore {
             id = newEntryId(),
             at = System.currentTimeMillis(),
             items = items,
-            totalBytes = 0L
+            totalBytes = 0L,
+            groupId = activeGroupId
         )
 
         manifest.add(0, entry)
@@ -388,7 +428,8 @@ object TrashStore {
             at = System.currentTimeMillis(),
             items = listOf(item),
             totalBytes = copy.length(),
-            declaredKind = EntryKind.OVERWRITE
+            declaredKind = EntryKind.OVERWRITE,
+            groupId = activeGroupId
         )
 
         manifest.add(0, entry)
@@ -396,6 +437,42 @@ object TrashStore {
             entryRoot.deleteRecursively()
             return null
         }
+        return entry
+    }
+
+    /**
+     * Фиксирует факт создания нового файла или папки в рамках задачи (чекпоинта),
+     * чтобы полный откат задачи мог удалить созданный объект.
+     */
+    @Synchronized
+    fun recordCreate(file: File, groupIdOverride: String? = null): TrashEntry? {
+        if (!file.exists() || isTrashPath(file)) return null
+
+        val manifest = when (val read = readManifestResult()) {
+            is ManifestRead.Ok -> read.entries
+            ManifestRead.ReadError -> return null
+        }
+
+        val item = TrashItem(
+            originalPath = file.absolutePath,
+            name = file.name,
+            isDirectory = file.isDirectory,
+            sizeBytes = if (file.isFile) file.length() else 0L,
+            fileCount = if (file.isFile) 1 else 0,
+            currentPath = file.absolutePath,
+            storedInTrash = false
+        )
+        val entry = TrashEntry(
+            id = newEntryId(),
+            at = System.currentTimeMillis(),
+            items = listOf(item),
+            totalBytes = 0L,
+            declaredKind = EntryKind.CREATE,
+            groupId = groupIdOverride ?: activeGroupId
+        )
+
+        manifest.add(0, entry)
+        if (!writeManifest(manifest)) return null
         return entry
     }
 
@@ -416,6 +493,9 @@ object TrashStore {
         // положить прежнюю версию обратно поверх текущей.
         if (entry.kind == EntryKind.OVERWRITE) {
             return restoreOverwrite(manifest, entry)
+        }
+        if (entry.kind == EntryKind.CREATE) {
+            return restoreCreate(manifest, entry)
         }
 
         var restored = 0
@@ -523,6 +603,69 @@ object TrashStore {
         return RestoreOutcome(restored, failed, emptyList())
     }
 
+    /**
+     * Откат создания: удаляет созданный в рамках задачи файл или папку.
+     */
+    private fun restoreCreate(
+        manifest: MutableList<TrashEntry>,
+        entry: TrashEntry
+    ): RestoreOutcome {
+        var restored = 0
+        var failed = 0
+        val leftovers = mutableListOf<TrashItem>()
+
+        entry.items.forEach { item ->
+            val target = File(item.currentPath)
+            val ok = try {
+                when {
+                    isTrashPath(target) -> false
+                    !target.exists() -> true
+                    target.isDirectory -> target.deleteRecursively()
+                    else -> target.delete()
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) restored++ else {
+                failed++
+                leftovers += item
+            }
+        }
+
+        val rest = manifest.mapNotNull { candidate ->
+            when {
+                candidate.id != entry.id -> candidate
+                leftovers.isEmpty() -> null
+                else -> candidate.copy(items = leftovers, totalBytes = 0L)
+            }
+        }
+        writeManifest(rest)
+
+        return RestoreOutcome(restored, failed, emptyList())
+    }
+
+    /**
+     * Откатывает все записи указанной группы [groupId] в обратном хронологическом порядке
+     * (от последних операций к первым), возвращая рабочую папку к состоянию до задачи.
+     */
+    @Synchronized
+    fun restoreGroup(groupId: String): RestoreOutcome {
+        if (groupId.isBlank()) return RestoreOutcome(0, 0, emptyList())
+        val entries = listByGroup(groupId)
+        if (entries.isEmpty()) return RestoreOutcome(0, 0, emptyList())
+
+        var restored = 0
+        var failed = 0
+        val renamedTo = mutableListOf<String>()
+        entries.forEach { entry ->
+            val outcome = restore(entry.id)
+            restored += outcome.restored
+            failed += outcome.failed
+            renamedTo += outcome.renamedTo
+        }
+        return RestoreOutcome(restored, failed, renamedTo)
+    }
+
     /** Откатывает все записи журнала. Возвращает число возвращённых объектов. */
     @Synchronized
     fun restoreAll(): RestoreOutcome {
@@ -625,6 +768,7 @@ object TrashStore {
     fun markerLine(entryId: String, kind: EntryKind = EntryKind.DELETE): String = when (kind) {
         EntryKind.MOVE -> "$ID_PREFIX $entryId kind=$KIND_MOVE"
         EntryKind.OVERWRITE -> "$ID_PREFIX $entryId kind=$KIND_OVERWRITE"
+        EntryKind.CREATE -> "$ID_PREFIX $entryId kind=$KIND_CREATE"
         EntryKind.DELETE -> "$ID_PREFIX $entryId"
     }
 
@@ -638,6 +782,7 @@ object TrashStore {
         val kind = when (match.groupValues[2]) {
             KIND_MOVE -> EntryKind.MOVE
             KIND_OVERWRITE -> EntryKind.OVERWRITE
+            KIND_CREATE -> EntryKind.CREATE
             else -> EntryKind.DELETE
         }
         return UndoRef(entryId = id, kind = kind)
@@ -848,8 +993,10 @@ object TrashStore {
                         "delete" -> EntryKind.DELETE
                         "move" -> EntryKind.MOVE
                         "overwrite" -> EntryKind.OVERWRITE
+                        "create" -> EntryKind.CREATE
                         else -> null
-                    }
+                    },
+                    groupId = obj.optStringSafe("groupId").trim().ifEmpty { null }
                 )
             }.toMutableList()
             ManifestRead.Ok(entries)
@@ -887,6 +1034,7 @@ object TrashStore {
                     put("at", entry.at)
                     put("totalBytes", entry.totalBytes)
                     entry.declaredKind?.let { put("op", it.name.lowercase()) }
+                    entry.groupId?.let { put("groupId", it) }
                     put("items", items)
                 }
             )

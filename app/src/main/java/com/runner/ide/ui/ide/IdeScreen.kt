@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.ide.IdeBottomPanel
 import com.runner.ide.ide.IdeDeleteConfirmation
+import com.runner.ide.ide.IdePendingAiSubmission
 import com.runner.ide.ide.IdeTab
 import com.runner.ide.ide.IdeViewModel
 import com.runner.ide.ide.IdeWorkspaceManager
@@ -88,6 +89,7 @@ fun IdeScreen(
     val aiStreamingText by mainViewModel.streamingText.collectAsState()
     val isAiRunning by mainViewModel.isRunning.collectAsState()
     val aiStatus by mainViewModel.currentStatus.collectAsState()
+    val activeAiCheckpoint by mainViewModel.activeAiCheckpoint.collectAsState()
 
     var showFolderSheet by remember { mutableStateOf(false) }
 
@@ -342,20 +344,47 @@ fun IdeScreen(
             aiStreamingText = aiStreamingText,
             isAiRunning = isAiRunning,
             aiStatus = aiStatus.orEmpty(),
+            aiPromptDraft = ideState.aiPromptDraft,
+            aiPromptFocusRequestId = ideState.aiPromptFocusRequestId,
+            reviewCheckpoint = activeAiCheckpoint,
+            lastFailedCommand = ideState.lastFailedTerminalCommand,
+            awaitingFixRerun = ideState.awaitingFixRerun,
             onSelectPanel = { ideViewModel.selectBottomPanel(it) },
             onSelectTerminalMode = { ideViewModel.setTerminalMode(it) },
             onRunCommand = { ideViewModel.runTerminalCommand(it, appSettings) },
             onStopCommand = { ideViewModel.stopTerminalCommand() },
             onClearTerminal = { ideViewModel.clearTerminal() },
+            onFixErrorInAi = { entry -> ideViewModel.prepareFixErrorInAi(entry) },
             onSearchQueryChange = { ideViewModel.updateProjectSearchQuery(it) },
             onOpenSearchResult = { result ->
                 ideViewModel.openFile(result.filePath, targetLine = result.lineNumber, closeExplorerOnMobile = true)
             },
             onSaveTab = { ideViewModel.saveTab(it) },
             onRevertTab = { ideViewModel.revertTab(it) },
-            onSendAiPrompt = { prompt -> mainViewModel.sendMessage(prompt) },
+            onAiPromptDraftChange = { ideViewModel.updateAiPromptDraft(it) },
+            onSendAiPrompt = { prompt, clearDraft ->
+                ideViewModel.requestSendAiPrompt(prompt, clearDraftOnSend = clearDraft) { readyPrompt ->
+                    mainViewModel.sendMessage(readyPrompt)
+                }
+            },
             onStopAi = { mainViewModel.stopGeneration() },
-            onOpenFullChat = onOpenChat
+            onOpenFullChat = onOpenChat,
+            onAcceptAiChanges = {
+                mainViewModel.acceptAiCheckpoint()
+                ideViewModel.dismissFixRerunBanner()
+                ideViewModel.showStatus("Правки AI приняты")
+            },
+            onRollbackAiChanges = {
+                mainViewModel.rollbackAiCheckpoint { outcome ->
+                    ideViewModel.reloadTabsAfterRollback(outcome)
+                }
+            },
+            onRerunFailedCommand = {
+                ideViewModel.rerunLastFailedCommand(appSettings)
+            },
+            onDismissRerunBanner = {
+                ideViewModel.dismissFixRerunBanner()
+            }
         )
 
         // Нижняя строка состояния IDE
@@ -367,6 +396,24 @@ fun IdeScreen(
             onDecreaseFont = { ideViewModel.changeFontSize(-1) },
             onIncreaseFont = { ideViewModel.changeFontSize(1) },
             onToggleWrap = { ideViewModel.toggleWordWrap() }
+        )
+    }
+
+    // Предложение сохранить несохранённые вкладки перед запуском AI-правки
+    ideState.pendingAiSubmission?.let { pending ->
+        IdeUnsavedTabsBeforeAiDialog(
+            submission = pending,
+            onSaveAndSend = {
+                ideViewModel.confirmPendingAiSubmission(saveFirst = true) { readyPrompt ->
+                    mainViewModel.sendMessage(readyPrompt)
+                }
+            },
+            onSendWithoutSaving = {
+                ideViewModel.confirmPendingAiSubmission(saveFirst = false) { readyPrompt ->
+                    mainViewModel.sendMessage(readyPrompt)
+                }
+            },
+            onDismiss = { ideViewModel.dismissPendingAiSubmission() }
         )
     }
 
@@ -403,6 +450,44 @@ fun IdeScreen(
             onDismiss = { ideViewModel.dismissPreview() }
         )
     }
+}
+
+@Composable
+private fun IdeUnsavedTabsBeforeAiDialog(
+    submission: IdePendingAiSubmission,
+    onSaveAndSend: () -> Unit,
+    onSendWithoutSaving: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val filesList = submission.dirtyTabNames.take(5).joinToString(", ") +
+        if (submission.dirtyTabNames.size > 5) " и ещё ${submission.dirtyTabNames.size - 5}" else ""
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Сохранить несохранённые вкладки?") },
+        text = {
+            Text(
+                text = "В редакторе есть несохранённые изменения ($filesList). " +
+                    "Рекомендуется сохранить их перед запуском AI-правки, чтобы чекпоинт и правки агента опирались на актуальные файлы на диске.",
+                fontSize = TypeScale.body
+            )
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onSendWithoutSaving) {
+                    Text("Без сохранения")
+                }
+                TextButton(onClick = onSaveAndSend) {
+                    Text("Сохранить и отправить", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
+    )
 }
 
 @Composable

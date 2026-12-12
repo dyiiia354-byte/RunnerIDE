@@ -8,6 +8,7 @@ import com.runner.ide.data.AppSettings
 import com.runner.ide.tools.ShellLog
 import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
+import com.runner.ide.tools.TrashStore
 import com.runner.ide.ui.components.WebPreviewSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +36,7 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<IdeUiState> = _uiState.asStateFlow()
 
     private val terminalEntryCounter = AtomicLong(1L)
+    private val aiFocusCounter = AtomicLong(1L)
     private var searchJob: Job? = null
     private var commandJob: Job? = null
     private var deleteMeasureJob: Job? = null
@@ -414,10 +416,11 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveAllFiles() {
+    fun saveAllFiles(onCompleted: (() -> Unit)? = null) {
         val dirtyTabs = _uiState.value.openTabs.filter { it.isDirty && !it.isReadOnly }
         if (dirtyTabs.isEmpty()) {
             _uiState.update { it.copy(statusMessage = "Все файлы уже сохранены") }
+            onCompleted?.invoke()
             return
         }
         viewModelScope.launch {
@@ -449,7 +452,160 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshTree()
+            onCompleted?.invoke()
         }
+    }
+
+    /**
+     * Перезагружает все открытые вкладки с диска после отката AI-чекпоинта
+     * (включая закрытие вкладок для удалённых при откате новых файлов).
+     */
+    fun reloadTabsAfterRollback(outcome: TrashStore.RestoreOutcome) {
+        val tabs = _uiState.value.openTabs
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                tabs.mapNotNull { tab ->
+                    val file = File(tab.path)
+                    if (!file.exists()) {
+                        null
+                    } else {
+                        val reloaded = IdeWorkspaceManager.readFileSafe(file).getOrNull()
+                        if (reloaded != null) {
+                            tab.copy(
+                                content = reloaded,
+                                savedContent = reloaded,
+                                undoStack = emptyList(),
+                                redoStack = emptyList(),
+                                loadError = null
+                            )
+                        } else {
+                            tab
+                        }
+                    }
+                }
+            }
+            _uiState.update { state ->
+                val activeStillExists = updated.any { it.path == state.activeTabPath }
+                val message = when {
+                    outcome.restored > 0 && outcome.failed == 0 ->
+                        "Правки AI откачены (${outcome.restored})"
+                    outcome.restored > 0 ->
+                        "Откачено: ${outcome.restored}, с ошибками: ${outcome.failed}"
+                    else ->
+                        "Изменения уже были откачены"
+                }
+                state.copy(
+                    openTabs = updated,
+                    activeTabPath = if (activeStillExists) state.activeTabPath else updated.firstOrNull()?.path,
+                    awaitingFixRerun = false,
+                    statusMessage = message
+                )
+            }
+            refreshTree()
+        }
+    }
+
+    // --- Self-Healing Run Loop и AI-панель ---
+
+    fun updateAiPromptDraft(draft: String) {
+        _uiState.update { it.copy(aiPromptDraft = draft) }
+    }
+
+    /**
+     * Подготавливает структурированный контекст ошибки терминала в поле ввода AI-панели
+     * и переводит на него фокус без автоматической отправки.
+     */
+    fun prepareFixErrorInAi(entry: IdeTerminalEntry) {
+        val prompt = IdeWorkspaceManager.buildTerminalFixPrompt(
+            entry = entry,
+            activeTab = _uiState.value.activeTab
+        )
+        _uiState.update {
+            it.copy(
+                activeBottomPanel = IdeBottomPanel.AI_ASSISTANT,
+                aiPromptDraft = prompt,
+                aiPromptFocusRequestId = aiFocusCounter.getAndIncrement(),
+                lastFailedTerminalCommand = IdeTerminalCommandRef(
+                    command = entry.command,
+                    workingDir = entry.workingDir,
+                    usedTermux = entry.usedTermux
+                ),
+                awaitingFixRerun = true
+            )
+        }
+    }
+
+    /**
+     * Проверяет несохранённые вкладки (isDirty) перед запуском AI-правки:
+     * если они есть — показывает диалог с предложением сохранить их.
+     */
+    fun requestSendAiPrompt(
+        prompt: String,
+        clearDraftOnSend: Boolean = false,
+        onDispatch: (String) -> Unit
+    ) {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) return
+
+        val dirtyTabs = _uiState.value.openTabs.filter { it.isDirty && !it.isReadOnly }
+        if (dirtyTabs.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    pendingAiSubmission = IdePendingAiSubmission(
+                        prompt = trimmed,
+                        dirtyTabNames = dirtyTabs.map { tab -> tab.name },
+                        clearDraftOnSend = clearDraftOnSend
+                    )
+                )
+            }
+            return
+        }
+
+        if (clearDraftOnSend) {
+            _uiState.update { it.copy(aiPromptDraft = "") }
+        }
+        onDispatch(trimmed)
+    }
+
+    fun dismissPendingAiSubmission() {
+        _uiState.update { it.copy(pendingAiSubmission = null) }
+    }
+
+    fun confirmPendingAiSubmission(
+        saveFirst: Boolean,
+        onDispatch: (String) -> Unit
+    ) {
+        val pending = _uiState.value.pendingAiSubmission ?: return
+        _uiState.update { it.copy(pendingAiSubmission = null) }
+
+        val dispatch = {
+            if (pending.clearDraftOnSend) {
+                _uiState.update { it.copy(aiPromptDraft = "") }
+            }
+            onDispatch(pending.prompt)
+        }
+
+        if (saveFirst) {
+            saveAllFiles(onCompleted = dispatch)
+        } else {
+            dispatch()
+        }
+    }
+
+    fun rerunLastFailedCommand(settings: AppSettings) {
+        val failed = _uiState.value.lastFailedTerminalCommand ?: return
+        if (failed.workingDir.isNotBlank() && File(failed.workingDir).isDirectory) {
+            _uiState.update { it.copy(terminalCwd = failed.workingDir) }
+        }
+        runTerminalCommand(failed.command, settings)
+    }
+
+    fun dismissFixRerunBanner() {
+        _uiState.update { it.copy(awaitingFixRerun = false) }
+    }
+
+    fun showStatus(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
     }
 
     fun createNewFile(parentDirPath: String, fileName: String) {
@@ -882,7 +1038,12 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                         activeBottomPanel = IdeBottomPanel.TERMINAL,
                         isRunningCommand = false,
                         terminalEntries = (state.terminalEntries + refusedEntry).takeLast(MAX_TERMINAL_ENTRIES),
-                        terminalHistory = (listOf(cmd) + state.terminalHistory.filterNot { it == cmd }).take(25)
+                        terminalHistory = (listOf(cmd) + state.terminalHistory.filterNot { it == cmd }).take(25),
+                        lastFailedTerminalCommand = IdeTerminalCommandRef(
+                            command = cmd,
+                            workingDir = cwd,
+                            usedTermux = false
+                        )
                     )
                 }
                 return
@@ -935,7 +1096,16 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                     isError = isError,
                     isStreaming = false
                 )
-                _uiState.update { it.copy(isRunningCommand = false) }
+                _uiState.update { state ->
+                    state.copy(
+                        isRunningCommand = false,
+                        lastFailedTerminalCommand = if (isError) {
+                            IdeTerminalCommandRef(command = cmd, workingDir = cwd, usedTermux = true)
+                        } else {
+                            state.lastFailedTerminalCommand
+                        }
+                    )
+                }
                 refreshTree()
             } else {
                 executeStreamingLocalShell(
@@ -1070,7 +1240,16 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             isError = result.second,
             isStreaming = false
         )
-        _uiState.update { it.copy(isRunningCommand = false) }
+        _uiState.update { state ->
+            state.copy(
+                isRunningCommand = false,
+                lastFailedTerminalCommand = if (result.second) {
+                    IdeTerminalCommandRef(command = cmd, workingDir = cwd, usedTermux = false)
+                } else {
+                    state.lastFailedTerminalCommand
+                }
+            )
+        }
         refreshTree()
     }
 

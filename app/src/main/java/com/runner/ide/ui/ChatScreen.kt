@@ -3205,6 +3205,7 @@ private fun appendSegment(
 internal fun undoLabel(ref: TrashStore.UndoRef): String = when (ref.kind) {
     TrashStore.EntryKind.MOVE -> "Отменить перемещение"
     TrashStore.EntryKind.OVERWRITE -> "Отменить перезапись"
+    TrashStore.EntryKind.CREATE -> "Удалить созданное"
     TrashStore.EntryKind.DELETE -> "Отменить удаление"
 }
 

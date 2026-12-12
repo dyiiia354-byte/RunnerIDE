@@ -95,6 +95,24 @@ data class IdeWorkspaceOperationResult(
 )
 
 /**
+ * Ссылка на упавшую команду терминала для повторного прогона («Перезапустить») после правки AI.
+ */
+data class IdeTerminalCommandRef(
+    val command: String,
+    val workingDir: String,
+    val usedTermux: Boolean = false
+)
+
+/**
+ * Ожидающий отправки AI-запрос при наличии несохранённых вкладок (isDirty) в редакторе.
+ */
+data class IdePendingAiSubmission(
+    val prompt: String,
+    val dirtyTabNames: List<String>,
+    val clearDraftOnSend: Boolean = false
+)
+
+/**
  * Запись вывода встроенного терминала IDE.
  */
 data class IdeTerminalEntry(
@@ -151,7 +169,12 @@ data class IdeUiState(
     val statusMessage: String? = null,
     val previewSource: WebPreviewSource? = null,
     val pendingDeleteConfirmation: IdeDeleteConfirmation? = null,
-    val recentFileChanges: List<FileChange> = emptyList()
+    val recentFileChanges: List<FileChange> = emptyList(),
+    val aiPromptDraft: String = "",
+    val aiPromptFocusRequestId: Long = 0L,
+    val lastFailedTerminalCommand: IdeTerminalCommandRef? = null,
+    val awaitingFixRerun: Boolean = false,
+    val pendingAiSubmission: IdePendingAiSubmission? = null
 ) {
     val activeTab: IdeTab?
         get() = openTabs.firstOrNull { it.path == activeTabPath }

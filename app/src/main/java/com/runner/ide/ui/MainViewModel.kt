@@ -1214,6 +1214,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _trashState = MutableStateFlow(TrashState())
     val trashState: StateFlow<TrashState> = _trashState.asStateFlow()
 
+    private val _activeAiCheckpoint = MutableStateFlow<FileChangeTracker.TaskCheckpoint?>(null)
+    val activeAiCheckpoint: StateFlow<FileChangeTracker.TaskCheckpoint?> = _activeAiCheckpoint.asStateFlow()
+
     /**
      * Перечитывает корзину. Вызывается при открытии настроек: держать это
      * в наблюдателе незачем, содержимое меняется только по действию.
@@ -1270,6 +1273,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // восстанавливать больше нечего.
             if (!stillInTrash) markTrashMessage(entryId)
             refreshTrash()
+        }
+    }
+
+    /** Принимает правки последнего AI-чекпоинта и скрывает панель ревью. */
+    fun acceptAiCheckpoint() {
+        _activeAiCheckpoint.value = null
+    }
+
+    /**
+     * Полностью откатывает группу изменений последнего AI-чекпоинта одним нажатием.
+     */
+    fun rollbackAiCheckpoint(onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) {
+        val checkpoint = _activeAiCheckpoint.value ?: return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                FileChangeTracker.rollbackTaskCheckpoint(checkpoint)
+            }
+            val remaining = withContext(Dispatchers.IO) {
+                TrashStore.list().map { it.id }.toSet()
+            }
+            checkpoint.trashEntryIds
+                .filter { it !in remaining }
+                .forEach { markTrashMessage(it) }
+
+            _activeAiCheckpoint.value = null
+            refreshTrash()
+
+            val summary = when {
+                outcome.restored == 0 && outcome.failed > 0 ->
+                    "Не удалось откатить правки AI: файлы недоступны или были изменены."
+                outcome.restored == 0 ->
+                    "Правки AI уже были отменены ранее."
+                outcome.failed > 0 ->
+                    "Откачено операций AI: ${outcome.restored}, не удалось: ${outcome.failed}."
+                else ->
+                    "Правки AI откачены (${outcome.restored})."
+            }
+            appendSystemInfo(summary, null)
+            onCompleted(outcome)
         }
     }
 
@@ -2670,6 +2712,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     refreshSystemPrompt(if (addThinkingNote) THINKING_TURN_NOTE else "")
                 }
 
+                _activeAiCheckpoint.value = null
+                FileChangeTracker.beginTaskCheckpoint()
                 runAgentLoop(
                     sessionId,
                     provider,
@@ -2692,6 +2736,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     MessageAction.TEST_CONNECTION
                 )
             } finally {
+                val finishedCheckpoint = FileChangeTracker.finishTaskCheckpoint()
+                if (finishedCheckpoint != null &&
+                    (finishedCheckpoint.changes.isNotEmpty() || finishedCheckpoint.hasRevertibleChanges)
+                ) {
+                    _activeAiCheckpoint.value = finishedCheckpoint
+                }
                 finishDryRunIfNeeded()
                 dryRunActive = false
                 _isRunning.value = false
@@ -2799,6 +2849,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                 }
+                _activeAiCheckpoint.value = null
+                FileChangeTracker.beginTaskCheckpoint()
                 runAgentLoop(
                     sessionId,
                     provider,
@@ -2818,6 +2870,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     MessageAction.TEST_CONNECTION
                 )
             } finally {
+                val finishedCheckpoint = FileChangeTracker.finishTaskCheckpoint()
+                if (finishedCheckpoint != null &&
+                    (finishedCheckpoint.changes.isNotEmpty() || finishedCheckpoint.hasRevertibleChanges)
+                ) {
+                    _activeAiCheckpoint.value = finishedCheckpoint
+                }
                 finishDryRunIfNeeded()
                 dryRunActive = false
                 _isRunning.value = false
@@ -3889,7 +3947,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val isError = !declined && looksLikeToolError(output)
         val fileChanges = if (!declined && !isError) {
             withContext(Dispatchers.IO) {
-                listOfNotNull(FileChangeTracker.finish(changeProbe, output))
+                val finished = listOfNotNull(FileChangeTracker.finish(changeProbe, output))
+                val undoRef = TrashStore.undoRefFromOutput(output)
+                finished.forEach { change ->
+                    FileChangeTracker.recordTaskChange(change, undoRef?.entryId)
+                }
+                finished
             }
         } else {
             emptyList()
