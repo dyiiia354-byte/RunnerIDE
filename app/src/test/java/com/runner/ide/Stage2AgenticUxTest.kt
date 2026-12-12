@@ -178,10 +178,11 @@ class Stage2AgenticUxTest {
         assertTrue(cloneCmd.contains("x-access-token:tok123@github.com/a/b.git"))
 
         val pullCmd = IdeGitManager.buildPullCommand("/repo", "https://x-access-token:tok@github.com/a/b.git")
-        assertTrue(pullCmd.contains("git pull --ff-only"))
+        assertTrue(pullCmd.contains(" pull "))
+        assertTrue(pullCmd.contains("x-access-token:tok@github.com/a/b.git"))
 
         val pushCmd = IdeGitManager.buildPushCommand("/repo", "main", "https://x-access-token:tok@github.com/a/b.git")
-        assertTrue(pushCmd.contains("git push"))
+        assertTrue(pushCmd.contains(" push -u "))
         assertTrue(pushCmd.contains("main"))
 
         val cfgCmd = IdeGitManager.buildSetUserConfigCommand("/repo", "Runner Dev", "dev@runner.ide", global = false)
@@ -189,10 +190,10 @@ class Stage2AgenticUxTest {
         assertTrue(cfgCmd.contains("user.email"))
 
         val logCmd = IdeGitManager.buildLogCommand("/repo", limit = 15)
-        assertTrue(logCmd.contains("git log -n 15"))
+        assertTrue(logCmd.contains(" log -n 15 "))
 
-        val logRaw = "a1b2c3d\u001fRunner Dev\u001f2 hours ago\u001ffeat: stage 2\n" +
-            "d4e5f6a\u001fRunner Dev\u001fyesterday\u001ffix: minor"
+        val logRaw = "a1b2c3d000000000000000000000000000000000\u001fa1b2c3d\u001fRunner Dev\u001f2 hours ago\u001ffeat: stage 2\n" +
+            "d4e5f6a000000000000000000000000000000000\u001fd4e5f6a\u001fRunner Dev\u001fyesterday\u001ffix: minor"
         val entries = IdeGitManager.parseGitLog(logRaw)
         assertEquals(2, entries.size)
         assertEquals("a1b2c3d", entries[0].shortHash)
