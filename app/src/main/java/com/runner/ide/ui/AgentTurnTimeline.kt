@@ -379,6 +379,18 @@ internal fun formatToolStepDisplay(message: ChatMessage): ToolStepDisplay {
             isCodeTarget = pathName.isNotBlank(),
             errorPreview = errorPreview
         )
+        "read_file_range" -> ToolStepDisplay(
+            verb = if (running) "Читает строки" else "Прочитал строки",
+            target = pathName.ifBlank { "файла" },
+            isCodeTarget = pathName.isNotBlank(),
+            errorPreview = errorPreview
+        )
+        "edit_file" -> ToolStepDisplay(
+            verb = if (running) "Редактирует" else "Отредактировал",
+            target = pathName.ifBlank { "файл" },
+            isCodeTarget = pathName.isNotBlank(),
+            errorPreview = errorPreview
+        )
         "write_file" -> ToolStepDisplay(
             verb = when {
                 running -> "Записывает"
@@ -521,7 +533,7 @@ internal fun formatToolStepDisplay(message: ChatMessage): ToolStepDisplay {
 }
 
 private fun extractPrimaryTarget(cleanTool: String, args: String?): String? = when (cleanTool) {
-    "read_file", "write_file", "delete_file", "create_dir", "list_dir", "get_folder_summary" ->
+    "read_file", "read_file_range", "edit_file", "write_file", "delete_file", "create_dir", "list_dir", "get_folder_summary" ->
         shortPathName(extractJsonStringField(args, "path")).takeIf { it.isNotBlank() }
     "move_file", "copy_file" ->
         shortPathName(extractJsonStringField(args, "source_path")).takeIf { it.isNotBlank() }
@@ -599,7 +611,7 @@ internal fun formatActionRunHeadlineParts(tools: List<ChatMessage>): List<Headli
         val name = msg.toolName?.substringAfterLast(':')?.trim().orEmpty()
         val args = msg.toolArgs
         when (name) {
-            "read_file" -> {
+            "read_file", "read_file_range" -> {
                 fileReadCount++
                 shortPathName(extractJsonStringField(args, "path"))
                     .takeIf { it.isNotBlank() }
@@ -619,7 +631,7 @@ internal fun formatActionRunHeadlineParts(tools: List<ChatMessage>): List<Headli
             "web_search", "web_fetch" -> {
                 webCount++
             }
-            "write_file", "delete_file", "move_file", "copy_file", "create_dir",
+            "write_file", "edit_file", "delete_file", "move_file", "copy_file", "create_dir",
             "create_archive", "extract_archive", "organize_downloads" -> {
                 editCount++
                 val target = shortPathName(extractJsonStringField(args, "path"))
@@ -757,6 +769,7 @@ internal fun AgentTurnView(
     isActiveTurn: Boolean,
     isStreamingAnswer: Boolean = false,
     onUndoTrash: (String) -> Unit,
+    onRollbackTurn: ((List<String>) -> Unit)? = null,
     onOpenPreview: (WebPreviewSource) -> Unit,
     onOpenSources: (List<WebSource>) -> Unit,
     onOpenChanges: (List<FileChange>) -> Unit,
@@ -766,6 +779,9 @@ internal fun AgentTurnView(
 ) {
     val segments = remember(messages) { buildTurnSegments(messages) }
     val toolMessages = remember(messages) { messages.filter { it.role == MessageRole.TOOL_EXECUTION } }
+    val turnUndoIds = remember(toolMessages) {
+        toolMessages.mapNotNull { TrashStore.undoRefFromOutput(it.toolOutput)?.entryId }.distinct()
+    }
     val planMessage = remember(messages) { messages.firstOrNull { it.role == MessageRole.PLAN } }
     val planTools = remember(planMessage?.content) {
         planMessage?.let { parsePlanStepTools(it.content) }.orEmpty()
@@ -841,6 +857,15 @@ internal fun AgentTurnView(
                         onOpenFileInCode = onOpenFileInCode
                     )
                 }
+            }
+        }
+
+        if (turnUndoIds.size >= 2 && onRollbackTurn != null && !isRunning) {
+            Box(modifier = Modifier.padding(start = 22.dp, top = 2.dp)) {
+                UndoTrashButton(
+                    label = "Откатить весь шаг (${turnUndoIds.size})",
+                    onClick = { onRollbackTurn(turnUndoIds) }
+                )
             }
         }
     }

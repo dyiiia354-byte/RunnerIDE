@@ -66,6 +66,9 @@ import com.runner.ide.ui.commands.CustomCommandValidation
 import com.runner.ide.ui.commands.formatCommandCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -632,6 +635,7 @@ internal fun isShellCommandStrictlyInsideWorkingDir(
 /** Инструменты, чей вывод считается недоверенным содержимым. */
 private val UNTRUSTED_OUTPUT_TOOLS: Set<String> = setOf(
     "read_file",
+    "read_file_range",
     "list_dir",
     "clipboard_read",
     "web_search",
@@ -639,6 +643,73 @@ private val UNTRUSTED_OUTPUT_TOOLS: Set<String> = setOf(
     "termux_run",
     "shizuku_run"
 )
+
+internal data class IndexedToolCall(
+    val index: Int,
+    val call: ToolCall
+)
+
+internal data class ToolCallBatch(
+    val items: List<IndexedToolCall>,
+    val parallelReadOnly: Boolean
+)
+
+/**
+ * Разбивает список вызовов инструментов одного шага на группы:
+ * подряд идущие безопасные read-only вызовы (от 2 штук, если не включено
+ * «спрашивать каждый шаг») объединяются в параллельный батч;
+ * мутирующие и shell-вызовы идут строго последовательно.
+ */
+internal fun partitionToolCallBatches(
+    calls: List<IndexedToolCall>,
+    confirmEveryStep: Boolean
+): List<ToolCallBatch> {
+    if (calls.isEmpty()) return emptyList()
+    if (confirmEveryStep) {
+        return calls.map { ToolCallBatch(listOf(it), parallelReadOnly = false) }
+    }
+    val batches = mutableListOf<ToolCallBatch>()
+    val currentReadOnly = mutableListOf<IndexedToolCall>()
+
+    fun flushReadOnly() {
+        if (currentReadOnly.isEmpty()) return
+        if (currentReadOnly.size >= 2) {
+            batches += ToolCallBatch(currentReadOnly.toList(), parallelReadOnly = true)
+        } else {
+            batches += ToolCallBatch(currentReadOnly.toList(), parallelReadOnly = false)
+        }
+        currentReadOnly.clear()
+    }
+
+    for (item in calls) {
+        if (ToolDispatcher.isReadOnlyOperation(item.call.name)) {
+            currentReadOnly += item
+        } else {
+            flushReadOnly()
+            batches += ToolCallBatch(listOf(item), parallelReadOnly = false)
+        }
+    }
+    flushReadOnly()
+    return batches
+}
+
+/** Определяет, должна ли ошибка провайдера запускать авто-fallback на резервного провайдера. */
+internal fun isFallbackTriggerError(message: String): Boolean {
+    val lower = message.lowercase()
+    return "429" in lower ||
+        "401" in lower ||
+        "403" in lower ||
+        "500" in lower ||
+        "502" in lower ||
+        "503" in lower ||
+        "504" in lower ||
+        "таймаут" in lower ||
+        "timeout" in lower ||
+        "лимит запросов" in lower ||
+        "rate limit" in lower ||
+        "сетевая ошибка" in lower ||
+        "не удалось подключиться" in lower
+}
 
 /**
  * Команда из аргументов run_shell_command. Пустая строка, если JSON не
@@ -1217,6 +1288,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeAiCheckpoint = MutableStateFlow<FileChangeTracker.TaskCheckpoint?>(null)
     val activeAiCheckpoint: StateFlow<FileChangeTracker.TaskCheckpoint?> = _activeAiCheckpoint.asStateFlow()
 
+    private val _fallbackProviderIds = MutableStateFlow(providerStore.fallbackProviderIds())
+    val fallbackProviderIds: StateFlow<List<String>> = _fallbackProviderIds.asStateFlow()
+
+    private val _contextChars = MutableStateFlow(0)
+    val contextChars: StateFlow<Int> = _contextChars.asStateFlow()
+
+    private val _isCompressingContext = MutableStateFlow(false)
+    val isCompressingContext: StateFlow<Boolean> = _isCompressingContext.asStateFlow()
+
+    fun toggleFallbackProvider(providerId: String) {
+        val current = _fallbackProviderIds.value
+        val updated = if (providerId in current) {
+            current.filterNot { it == providerId }
+        } else {
+            current + providerId
+        }
+        setFallbackProviderIds(updated)
+    }
+
+    fun setFallbackProviderIds(ids: List<String>) {
+        providerStore.setFallbackProviderIds(ids)
+        _fallbackProviderIds.value = providerStore.fallbackProviderIds()
+    }
+
+    fun refreshContextChars() {
+        _contextChars.value = currentContextChars()
+    }
+
     /**
      * Перечитывает корзину. Вызывается при открытии настроек: держать это
      * в наблюдателе незачем, содержимое меняется только по действию.
@@ -1313,6 +1412,193 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             appendSystemInfo(summary, null)
             onCompleted(outcome)
         }
+    }
+
+    /**
+     * Откатывает все файловые операции одного хода агента одной кнопкой
+     * в обратном хронологическом порядке.
+     */
+    fun rollbackTurnOperations(entryIds: List<String>, onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) {
+        val uniqueIds = entryIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (uniqueIds.isEmpty()) return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                var restored = 0
+                var failed = 0
+                val renamedTo = mutableListOf<String>()
+                uniqueIds.asReversed().forEach { id ->
+                    val res = TrashStore.restore(id)
+                    restored += res.restored
+                    failed += res.failed
+                    renamedTo += res.renamedTo
+                }
+                TrashStore.RestoreOutcome(restored, failed, renamedTo)
+            }
+            val remaining = withContext(Dispatchers.IO) {
+                TrashStore.list().map { it.id }.toSet()
+            }
+            uniqueIds
+                .filter { it !in remaining }
+                .forEach { markTrashMessage(it) }
+
+            refreshTrash()
+
+            val summary = when {
+                outcome.restored == 0 && outcome.failed > 0 ->
+                    "Не удалось откатить шаг: файлы недоступны или уже изменены."
+                outcome.restored == 0 ->
+                    "Операции этого шага уже были отменены ранее."
+                outcome.failed > 0 ->
+                    "Откат шага: возвращено ${outcome.restored}, не удалось: ${outcome.failed}."
+                outcome.renamedTo.isNotEmpty() ->
+                    "Шаг откачен (${outcome.restored}). Часть файлов получила новое имя: " +
+                        outcome.renamedTo.joinToString(", ")
+                else ->
+                    "Шаг полностью откачен (операций: ${outcome.restored})."
+            }
+            appendSystemInfo(summary, null)
+            onCompleted(outcome)
+        }
+    }
+
+    /** Ручное сжатие контекста текущего чата из шапки или экрана расхода. */
+    fun compressContextNow() {
+        if (_isRunning.value || _isCompressingContext.value) return
+        val sessionId = _currentSessionId.value ?: return
+        val provider = _activeProvider.value ?: return
+        val model = provider.activeModel
+        viewModelScope.launch {
+            _isCompressingContext.value = true
+            try {
+                val compressed = summarizeOlderContextIfNeeded(
+                    sessionId = sessionId,
+                    provider = provider,
+                    model = model,
+                    force = true
+                )
+                if (!compressed) {
+                    appendSystemInfo("Контекст уже достаточно компактен — сжимать пока нечего.", null)
+                }
+            } finally {
+                _isCompressingContext.value = false
+            }
+        }
+    }
+
+    /**
+     * Сжимает ранние ходы сессии в компактное резюме, когда объём контекста
+     * приближается к лимиту (78%+) или при ручном вызове [force].
+     */
+    private suspend fun summarizeOlderContextIfNeeded(
+        sessionId: String,
+        provider: Provider,
+        model: String,
+        force: Boolean = false
+    ): Boolean {
+        val budget = _settings.value.contextBudgetChars
+        if (budget <= 0) return false
+        val currentChars = currentContextChars()
+        _contextChars.value = currentChars
+        val threshold = (budget * 0.78).toInt()
+        if (!force && currentChars < threshold) return false
+
+        val total = conversationJson.length()
+        if (total <= 4) return false
+
+        // Находим границу «свежего хвоста» — сохраняем последние ~2 хода пользователя целиком.
+        val userIndices = (1 until total).filter { idx ->
+            conversationJson.optJSONObject(idx)?.optString("role") == "user"
+        }
+        val keepFrom = when {
+            userIndices.size >= 3 -> userIndices[userIndices.size - 2]
+            userIndices.size == 2 -> userIndices.last()
+            else -> return false
+        }
+        if (keepFrom <= 1) return false
+
+        val olderMessages = (1 until keepFrom).mapNotNull { conversationJson.optJSONObject(it) }
+        if (olderMessages.isEmpty()) return false
+
+        val localSummary = OpenAIClient.buildCompactHistorySummary(olderMessages, maxSummaryChars = 2400)
+        var summaryText = localSummary
+
+        // Пробуем получить ещё более точное резюме от модели, если провайдер готов.
+        if (provider.isReady && model.isNotBlank() && !stopRequested) {
+            val promptSource = buildString {
+                append("Кратко (до 10 пунктов) суммируй раннюю историю диалога для продолжения работы. ")
+                append("Сохрани: главную цель пользователя, принятые решения, изменённые файлы и открытые вопросы. ")
+                append("Без вводных слов.
+
+")
+                append(localSummary.ifBlank {
+                    olderMessages.take(20).joinToString("
+") {
+                        "${it.optString("role")}: ${it.optString("content").take(250)}"
+                    }
+                })
+            }
+            val summaryMessages = JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "system")
+                    put("content", "Ты сжимаешь историю AI-IDE сессии в компактное техническое резюме на русском языке.")
+                })
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", promptSource)
+                })
+            }
+            val aiSummary = try {
+                apiClient.sendChatCompletion(
+                    baseUrl = provider.baseUrl,
+                    apiKey = provider.apiKey,
+                    modelName = model,
+                    messages = summaryMessages,
+                    reverseProxyUrl = _settings.value.reverseProxyUrl,
+                    connectTimeoutSeconds = _settings.value.connectTimeoutSeconds.coerceAtMost(20),
+                    responseTimeoutSeconds = _settings.value.responseTimeoutSeconds.coerceAtMost(45),
+                    customHeaders = _settings.value.customHeaders,
+                    temperature = 0.1,
+                    maxTokens = 600,
+                    streaming = false,
+                    withTools = false,
+                    providerKind = provider.kind,
+                    officialDeepSeekHost = provider.isOfficialDeepSeekHost,
+                    shouldStop = { stopRequested }
+                )
+            } catch (_: Exception) {
+                null
+            }
+            if (aiSummary is AIResponseResult.TextResult && aiSummary.text.isNotBlank()) {
+                summaryText = "[Резюме ранних шагов сессии (${olderMessages.size} сообщений сжато)]
+" +
+                    aiSummary.text.trim().take(2400)
+            }
+        }
+
+        if (summaryText.isBlank()) return false
+
+        val rebuilt = JSONArray()
+        rebuilt.put(conversationJson.getJSONObject(0))
+        rebuilt.put(JSONObject().apply {
+            put("role", "system")
+            put("content", summaryText)
+        })
+        for (idx in keepFrom until total) {
+            rebuilt.put(conversationJson.getJSONObject(idx))
+        }
+
+        val beforeChars = currentChars
+        conversationJson = rebuilt
+        persistContext(sessionId)
+        val afterChars = _contextChars.value
+        val savedPct = if (beforeChars > 0) {
+            (((beforeChars - afterChars).coerceAtLeast(0) * 100) / beforeChars)
+        } else 0
+        appendSystemInfo(
+            "Контекст сжат: ${olderMessages.size} ранних сообщений объединены в резюме (−$savedPct%).",
+            null
+        )
+        return true
     }
 
     /** Откатывает весь журнал: и удаления, и перемещения. */
@@ -3153,18 +3439,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // отдельный лимит, где 0 означает «без ограничения».
         val stepLimit = currentSettings.maxSteps
 
+        var activeProvider = provider
+        var activeModel = model
+        val fallbackChain = providerStore.resolveFallbackChain(provider.id, _providers.value)
+        val triedProviderIds = mutableSetOf(provider.id)
+
         while ((stepLimit <= 0 || step < stepLimit) && !stopRequested) {
             step++
-            _currentStatus.value = "Шаг $step · $model"
+            summarizeOlderContextIfNeeded(sessionId, activeProvider, activeModel, force = false)
+
+            _currentStatus.value = "Шаг $step · $activeModel"
             _streamingReasoning.value = ""
 
             val metrics = GenerationMetrics()
             val modelStartedAt = System.currentTimeMillis()
 
             val result = apiClient.sendChatCompletion(
-                baseUrl = provider.baseUrl,
-                apiKey = provider.apiKey,
-                modelName = model,
+                baseUrl = activeProvider.baseUrl,
+                apiKey = activeProvider.apiKey,
+                modelName = activeModel,
                 messages = conversationJson,
                 reverseProxyUrl = currentSettings.reverseProxyUrl,
                 connectTimeoutSeconds = currentSettings.connectTimeoutSeconds,
@@ -3201,8 +3494,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 contextBudgetChars = currentSettings.contextBudgetChars,
                 // Тип провайдера и признак официального хоста DeepSeek: от них
                 // зависит, какие необязательные поля запроса безопасно слать.
-                providerKind = provider.kind,
-                officialDeepSeekHost = provider.isOfficialDeepSeekHost,
+                providerKind = activeProvider.kind,
+                officialDeepSeekHost = activeProvider.isOfficialDeepSeekHost,
                 // Объявляем только нужные инструменты: их схемы уходят в каждом
                 // запросе и занимают заметную часть лимита токенов. null - все,
                 // доступные в текущем режиме.
@@ -3211,7 +3504,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // иначе кнопка «висит», а запрос всё равно уходит повторно.
                 shouldStop = { stopRequested },
                 forceThinking = forceThinking,
-                reasoningEffort = resolveTurnReasoningEffort(provider, model, forceThinking)
+                reasoningEffort = resolveTurnReasoningEffort(activeProvider, activeModel, forceThinking)
             )
 
             metrics.promptTokens?.let { totalPromptTokens += it }
@@ -3220,8 +3513,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val stepCompletionTokens = metrics.completionTokens ?: 0
             if (stepPromptTokens + stepCompletionTokens > 0) {
                 usageStore.record(
-                    provider = provider,
-                    model = model,
+                    provider = activeProvider,
+                    model = activeModel,
                     sessionId = sessionId,
                     promptTokens = stepPromptTokens,
                     completionTokens = stepCompletionTokens
@@ -3281,6 +3574,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 is AIResponseResult.Error -> {
+                    val nextFallback = if (isFallbackTriggerError(result.message)) {
+                        fallbackChain.firstOrNull { candidate ->
+                            candidate.id !in triedProviderIds &&
+                                candidate.isReady &&
+                                candidate.activeModel.isNotBlank()
+                        }
+                    } else {
+                        null
+                    }
+                    if (nextFallback != null && !stopRequested) {
+                        val failedProviderName = activeProvider.name
+                        triedProviderIds += nextFallback.id
+                        activeProvider = nextFallback
+                        activeModel = nextFallback.activeModel
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                        val shortReason = result.message.lineSequence().firstOrNull().orEmpty().take(90)
+                        appendSystemInfo(
+                            "Провайдер $failedProviderName недоступен ($shortReason). " +
+                                "Переключаюсь на резервный: ${nextFallback.name} ($activeModel).",
+                            null
+                        )
+                        step = (step - 1).coerceAtLeast(0)
+                        continue
+                    }
+
                     turnAssistantId = finalizeStreamedText(sessionId, stopped = false) ?: turnAssistantId
                     hapticManager.onError(_settings.value)
                     lastRunError = result.message
@@ -3420,9 +3739,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val executed = mutableSetOf<Int>()
                     var loopDetected = false
                     var loopToolName = ""
-                    result.toolCalls.forEachIndexed { index, call ->
-                        if (stopRequested || loopDetected) return@forEachIndexed
+                    val approvedCalls = mutableListOf<IndexedToolCall>()
 
+                    result.toolCalls.forEachIndexed { index, call ->
+                        if (loopDetected) return@forEachIndexed
                         // Подпись - имя плюс аргументы целиком: «list_dir Download»
                         // и «list_dir Documents» - разные вызовы, и повтором
                         // считается только полное совпадение.
@@ -3440,10 +3760,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             loopToolName = call.name.substringAfterLast(":")
                             return@forEachIndexed
                         }
+                        approvedCalls += IndexedToolCall(index = index, call = call)
+                    }
 
-                        executeToolCall(sessionId, call)
-                        toolsExecuted++
-                        executed += index
+                    val batches = partitionToolCallBatches(
+                        calls = approvedCalls,
+                        confirmEveryStep = _settings.value.confirmEveryStep
+                    )
+                    for (batch in batches) {
+                        if (stopRequested) break
+                        if (batch.parallelReadOnly) {
+                            executeParallelReadOnlyBatch(sessionId, batch.items)
+                            batch.items.forEach { item ->
+                                toolsExecuted++
+                                executed += item.index
+                            }
+                        } else {
+                            for (item in batch.items) {
+                                if (stopRequested) break
+                                executeToolCall(sessionId, item.call)
+                                toolsExecuted++
+                                executed += item.index
+                            }
+                        }
                     }
 
                     // Стоп посреди пачки тулов оставлял assistant с tool_calls без
@@ -3606,6 +3945,146 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             shouldStop = { stopRequested },
             onWebSources = onWebSources
         )
+    }
+
+    /**
+     * Выполняет пачку безопасных read-only инструментов параллельно через [coroutineScope]/[async],
+     * сохраняя исходный порядок сообщений, tool_call_id и контекста модели.
+     */
+    private suspend fun executeParallelReadOnlyBatch(
+        sessionId: String,
+        items: List<IndexedToolCall>
+    ) {
+        if (items.isEmpty()) return
+        _currentStatus.value = "Параллельно: ${items.size} операций чтения"
+
+        data class Placeholder(
+            val call: ToolCall,
+            val messageId: String,
+            val title: String
+        )
+
+        data class BatchOutcome(
+            val placeholder: Placeholder,
+            val output: String,
+            val durationMs: Long,
+            val webSources: List<WebSource>
+        )
+
+        val placeholders = items.map { item ->
+            val title = ToolDispatcher.actionTitle(item.call.name, item.call.arguments)
+            Placeholder(
+                call = item.call,
+                messageId = UUID.randomUUID().toString(),
+                title = title
+            )
+        }
+
+        _messages.value = _messages.value + placeholders.map { p ->
+            ChatMessage(
+                id = p.messageId,
+                role = MessageRole.TOOL_EXECUTION,
+                content = p.title,
+                toolName = p.call.name,
+                toolArgs = p.call.arguments,
+                isRunning = true
+            )
+        }
+
+        val currentSettings = _settings.value
+        val outcomes = coroutineScope {
+            placeholders.map { placeholder ->
+                async(Dispatchers.IO) {
+                    val webSources = mutableListOf<WebSource>()
+                    val startedAt = System.currentTimeMillis()
+                    val output = ToolDispatcher.execute(
+                        toolName = placeholder.call.name,
+                        argumentsJson = placeholder.call.arguments,
+                        context = getApplication(),
+                        shellOutsideStorage = currentSettings.shellOutsideStorage,
+                        allowRootShell = currentSettings.allowRootShell,
+                        webSearchApiKey = currentSettings.webSearchApiKey,
+                        termuxEnabled = currentSettings.termuxEnabled,
+                        shizukuEnabled = currentSettings.shizukuEnabled,
+                        shouldStop = { stopRequested },
+                        onWebSources = { webSources += it }
+                    )
+                    val durationMs = System.currentTimeMillis() - startedAt
+                    BatchOutcome(
+                        placeholder = placeholder,
+                        output = output,
+                        durationMs = durationMs,
+                        webSources = webSources.toList()
+                    )
+                }
+            }.awaitAll()
+        }
+
+        // Коммитим результаты строго в исходном порядке tool_call_id
+        for (outcome in outcomes) {
+            val call = outcome.placeholder.call
+            val output = outcome.output
+            if (call.name.substringAfterLast(":") in UNTRUSTED_OUTPUT_TOOLS) {
+                val lines = output.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.length in 4..300 && it.none { ch -> ch == '\u0000' } }
+                    .toSet()
+                if (lines.isNotEmpty()) {
+                    untrustedLines = (untrustedLines + lines)
+                        .toList()
+                        .takeLast(UNTRUSTED_LINES_LIMIT)
+                        .toSet()
+                }
+            }
+
+            val isError = looksLikeToolError(output)
+            val summary = ToolDispatcher.summarizeResult(output)
+
+            _messages.value = _messages.value.map { message ->
+                if (message.id == outcome.placeholder.messageId) {
+                    message.copy(
+                        toolOutput = output,
+                        toolSummary = summary,
+                        toolDurationMs = outcome.durationMs,
+                        isRunning = false,
+                        isError = isError,
+                        isDeclined = false,
+                        sources = outcome.webSources,
+                        fileChanges = emptyList()
+                    )
+                } else {
+                    message
+                }
+            }
+
+            repository.saveMessage(
+                MessageEntity(
+                    id = outcome.placeholder.messageId,
+                    sessionId = sessionId,
+                    role = MessageRole.TOOL_EXECUTION.name,
+                    content = outcome.placeholder.title,
+                    toolName = call.name,
+                    toolArgs = call.arguments,
+                    toolOutput = output,
+                    isError = isError,
+                    isDeclined = false,
+                    createdAt = System.currentTimeMillis(),
+                    toolDurationMs = outcome.durationMs,
+                    sourcesJson = sourcesToJson(outcome.webSources),
+                    changesJson = ""
+                )
+            )
+
+            conversationJson.put(
+                JSONObject().apply {
+                    put("role", "tool")
+                    put("tool_call_id", call.id)
+                    put("name", call.name)
+                    put("content", output)
+                }
+            )
+        }
+        persistContext(sessionId)
     }
 
     private suspend fun executeToolCall(sessionId: String, call: ToolCall) {
@@ -4089,7 +4568,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun persistContext(sessionId: String) {
-        repository.updateContext(sessionId, contextForStorage().toString())
+        val serialized = contextForStorage().toString()
+        _contextChars.value = serialized.length
+        repository.updateContext(sessionId, serialized)
     }
 
     /**

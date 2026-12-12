@@ -37,6 +37,7 @@ import com.runner.ide.data.RateLimitInfo
 import com.runner.ide.data.RateLimitStore
 import com.runner.ide.data.UsageEvent
 import com.runner.ide.data.UsageTotals
+import com.runner.ide.data.formatCostUsd
 import com.runner.ide.data.totals
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.Spacing
@@ -61,6 +62,14 @@ fun UsageSettings(viewModel: MainViewModel) {
     val provider by viewModel.activeProvider.collectAsState()
     val appSettings by viewModel.settings.collectAsState()
     val rateLimits by RateLimitStore.byHost.collectAsState()
+    val contextChars by viewModel.contextChars.collectAsState()
+    val isRunning by viewModel.isRunning.collectAsState()
+    val isCompressingContext by viewModel.isCompressingContext.collectAsState()
+    val contextBudget = appSettings.contextBudgetChars.coerceAtLeast(1)
+    val contextFillRatio = (contextChars.toFloat() / contextBudget.toFloat()).coerceIn(0f, 1f)
+    val contextPercent = (contextFillRatio * 100f).toInt()
+    val approxContextTokens = (contextChars / 4L).coerceAtLeast(0L)
+    val approxBudgetTokens = (contextBudget / 4L).coerceAtLeast(1L)
 
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
@@ -110,6 +119,51 @@ fun UsageSettings(viewModel: MainViewModel) {
             lineHeight = 17.sp
         )
 
+        UsageGroup("Контекст чата") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$contextPercent%",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.headline,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "~${formatTokensShort(approxContextTokens)} из ~${formatTokensShort(approxBudgetTokens)} токенов",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Button(
+                    onClick = { viewModel.compressContextNow() },
+                    enabled = !isRunning && !isCompressingContext && contextChars > 2000,
+                    shape = RunnerShapes.medium
+                ) {
+                    if (isCompressingContext) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Сжимаю…", fontSize = TypeScale.caption)
+                    } else {
+                        Text("Сжать контекст", fontSize = TypeScale.caption)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "При заполнении от 78% ранние шаги автоматически сжимаются в краткое резюме.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption,
+                lineHeight = 16.sp
+            )
+        }
+
         UsageGroup("Сегодня") {
             Text(
                 text = formatTokens(todayTotals.totalTokens),
@@ -118,13 +172,17 @@ fun UsageSettings(viewModel: MainViewModel) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "токенов · ${PluralUtils.pluralize(todayTotals.requests, "запрос", "запроса", "запросов")}",
+                text = "токенов · ${PluralUtils.pluralize(todayTotals.requests, "запрос", "запроса", "запросов")}" +
+                    if (todayTotals.estimatedCostUsd > 0.0) " · ~${formatCostUsd(todayTotals.estimatedCostUsd)}" else "",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = TypeScale.caption
             )
             Spacer(modifier = Modifier.height(10.dp))
             UsageRow("Вход", formatTokens(todayTotals.promptTokens))
             UsageRow("Выход", formatTokens(todayTotals.completionTokens))
+            if (todayTotals.estimatedCostUsd > 0.0) {
+                UsageRow("Оценка стоимости", "~${formatCostUsd(todayTotals.estimatedCostUsd)}")
+            }
         }
 
         UsageGroup("Этот чат") {
@@ -142,7 +200,8 @@ fun UsageSettings(viewModel: MainViewModel) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "токенов · ${PluralUtils.pluralize(sessionTotals.requests, "запрос", "запроса", "запросов")}",
+                    text = "токенов · ${PluralUtils.pluralize(sessionTotals.requests, "запрос", "запроса", "запросов")}" +
+                        if (sessionTotals.estimatedCostUsd > 0.0) " · ~${formatCostUsd(sessionTotals.estimatedCostUsd)}" else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = TypeScale.caption
                 )

@@ -16,6 +16,7 @@ import android.os.Environment
 import android.os.StatFs
 import java.io.File
 import java.text.DecimalFormat
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -399,10 +400,45 @@ object ToolDispatcher {
         return null
     }
 
+    /** Снимок метаданных файла на момент последнего чтения агентом (для защиты от затирания ручных правок). */
+    data class FileReadSnapshot(val lastModified: Long, val length: Long)
+
+    private val fileReadSnapshots = ConcurrentHashMap<String, FileReadSnapshot>()
+
+    internal fun recordFileReadSnapshot(file: File) {
+        if (file.exists() && file.isFile) {
+            fileReadSnapshots[canonicalOrAbsolute(file)] = FileReadSnapshot(
+                lastModified = file.lastModified(),
+                length = file.length()
+            )
+        }
+    }
+
+    internal fun checkStaleFileConflict(file: File): String? {
+        if (!file.exists() || !file.isFile) return null
+        val key = canonicalOrAbsolute(file)
+        val snapshot = fileReadSnapshots[key] ?: return null
+        val currentMod = file.lastModified()
+        val currentLen = file.length()
+        if (currentMod != snapshot.lastModified || currentLen != snapshot.length) {
+            return "resolved_path: ${file.absolutePath}
+" +
+                "Конфликт изменений: файл '${file.name}' был изменён извне (например, вручную в редакторе) " +
+                "после последнего чтения (было ${formatFileSize(snapshot.length)}, стало ${formatFileSize(currentLen)}). " +
+                "Сначала перечитай актуальное содержимое через read_file или read_file_range, чтобы не затереть правки пользователя."
+        }
+        return null
+    }
+
+    internal fun clearFileReadSnapshots() {
+        fileReadSnapshots.clear()
+    }
+
     /** Инструменты, чей вывод всегда заворачивается в конверт недоверенных данных. */
     private val WRAPPED_UNTRUSTED_TOOLS = setOf(
         "list_dir",
         "read_file",
+        "read_file_range",
         "clipboard_read",
         "web_search",
         "web_fetch"
@@ -536,10 +572,60 @@ object ToolDispatcher {
             required = listOf("path")
         ))
 
+        // 2b. read_file_range
+        tools.put(createToolFunction(
+            name = "read_file_range",
+            description = "Читает конкретный диапазон строк текстового файла (1-индексация, включительно) с нумерацией строк. Используй для больших файлов вместо полной загрузки.",
+            properties = JSONObject().apply {
+                put("path", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Путь к файлу для чтения.")
+                })
+                put("start_line", JSONObject().apply {
+                    put("type", "integer")
+                    put("description", "Начальная строка (с 1, по умолчанию 1).")
+                })
+                put("end_line", JSONObject().apply {
+                    put("type", "integer")
+                    put("description", "Конечная строка включительно (по умолчанию start_line + 199).")
+                })
+            },
+            required = listOf("path")
+        ))
+
+        // 2c. edit_file
+        tools.put(createToolFunction(
+            name = "edit_file",
+            description = "Точечно заменяет точный фрагмент old_text на new_text в существующем текстовом файле без полной перезаписи. Предпочитай edit_file вместо write_file при правке существующего кода.",
+            properties = JSONObject().apply {
+                put("path", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Путь к редактируемому файлу.")
+                })
+                put("old_text", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Точный фрагмент текста для замены (должен встречаться в файле ровно 1 раз, если не задан replace_all=true).")
+                })
+                put("new_text", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Новый текст взамен old_text.")
+                })
+                put("replace_all", JSONObject().apply {
+                    put("type", "boolean")
+                    put("description", "Если true, заменяет все вхождения old_text в файле (по умолчанию false).")
+                })
+                put("dry_run", JSONObject().apply {
+                    put("type", "boolean")
+                    put("description", "Если true, только показывает diff-предпросмотр без изменения файла (по умолчанию false).")
+                })
+            },
+            required = listOf("path", "old_text", "new_text")
+        ))
+
         // 3. write_file
         tools.put(createToolFunction(
             name = "write_file",
-            description = "Создает или перезаписывает текстовый файл, либо дописывает в него текст (append). Если родительской папки нет, возвращает ошибку и ничего не создаёт; папку создай заранее тулом create_dir (перед записью проверь папку через list_dir).",
+            description = "Создает или перезаписывает текстовый файл, либо дописывает в него текст (append). Для точечных правок существующего файла предпочитай edit_file. Если родительской папки нет, возвращает ошибку и ничего не создаёт; папку создай заранее тулом create_dir.",
             properties = JSONObject().apply {
                 put("path", JSONObject().apply {
                     put("type", "string")
@@ -843,6 +929,7 @@ object ToolDispatcher {
         "get_folder_summary",
         "list_dir",
         "read_file",
+        "read_file_range",
         "search_files",
         "create_dir",
         "web_search",
@@ -1066,11 +1153,29 @@ object ToolDispatcher {
                     readFile(path, maxLines)
                 }
 
+                "read_file_range" -> {
+                    val path = args.optString("path", "").trim()
+                    val startLine = args.optInt("start_line", 1)
+                    val endLine = args.optInt("end_line", startLine + 199)
+                    readFileRange(path, startLine, endLine)
+                }
+
+                "edit_file" -> {
+                    val path = args.optString("path", "").trim()
+                    val oldText = args.optString("old_text", "")
+                    val newText = args.optString("new_text", "")
+                    val replaceAll = args.optBoolean("replace_all", false)
+                    val dryRun = args.optBoolean("dry_run", false)
+                    val force = args.optBoolean("force", false)
+                    editFile(path, oldText, newText, replaceAll, dryRun, force)
+                }
+
                 "write_file" -> {
                     val path = args.optString("path", "").trim()
                     val content = args.optString("content", "")
                     val append = args.optBoolean("append", false)
-                    writeFile(path, content, append)
+                    val force = args.optBoolean("force", false)
+                    writeFile(path, content, append, force)
                 }
 
                 // File management operations
@@ -1236,6 +1341,8 @@ object ToolDispatcher {
         // обрезка идёт ДО оборачивания в конверт, чтобы маркер конца не пропадал.
         val (maxBytes, maxLines) = when (cleanToolName) {
             "read_file" -> 16_000 to 300
+            "read_file_range" -> 16_000 to 350
+            "edit_file" -> 8_000 to 120
             "web_fetch" -> 12_000 to 200
             "web_search" -> 8_000 to 100
             "list_dir" -> 8_000 to 100
@@ -1247,7 +1354,9 @@ object ToolDispatcher {
                 raw = rawOutput,
                 maxBytes = maxBytes,
                 maxLines = maxLines,
-                extractLeadingResolvedPath = cleanToolName == "list_dir" || cleanToolName == "read_file"
+                extractLeadingResolvedPath = cleanToolName == "list_dir" ||
+                    cleanToolName == "read_file" ||
+                    cleanToolName == "read_file_range"
             )
         } else {
             truncateOutput(rawOutput, maxBytes = maxBytes, maxLines = maxLines)
@@ -1333,6 +1442,7 @@ object ToolDispatcher {
         if (!file.exists()) return "resolved_path: ${file.absolutePath}\nФайл '${file.absolutePath}' не существует."
         if (file.isDirectory) return "resolved_path: ${file.absolutePath}\nОшибка: '${file.absolutePath}' является папкой, а не файлом."
 
+        recordFileReadSnapshot(file)
         val (lines, truncated) = readFileLinesCapped(file, maxLines)
 
         return buildString {
@@ -1347,7 +1457,167 @@ object ToolDispatcher {
         }
     }
 
-    fun writeFile(rawPath: String, content: String, append: Boolean): String {
+    fun readFileRange(rawPath: String, startLine: Int, endLine: Int): String {
+        if (rawPath.isBlank()) return "Ошибка: путь к файлу не указан."
+        val file = try {
+            resolveFile(rawPath)
+        } catch (e: SecurityException) {
+            return "Ошибка: ${e.message}"
+        }
+        if (!file.exists()) return "resolved_path: ${file.absolutePath}\nФайл '${file.absolutePath}' не существует."
+        if (file.isDirectory) return "resolved_path: ${file.absolutePath}\nОшибка: '${file.absolutePath}' является папкой, а не файлом."
+
+        val safeStart = startLine.coerceAtLeast(1)
+        val safeEnd = endLine.coerceAtLeast(safeStart).coerceAtMost(safeStart + 399)
+        recordFileReadSnapshot(file)
+
+        val selected = mutableListOf<String>()
+        var totalLines = 0
+        var totalChars = 0
+        var charTruncated = false
+
+        try {
+            file.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                seq.forEach { line ->
+                    totalLines++
+                    if (totalLines in safeStart..safeEnd && !charTruncated) {
+                        val numbered = "${totalLines} | $line"
+                        if (totalChars + numbered.length > READ_FILE_MAX_CHARS) {
+                            charTruncated = true
+                        } else {
+                            selected += numbered
+                            totalChars += numbered.length + 1
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return "resolved_path: ${file.absolutePath}\nОшибка чтения файла: ${e.localizedMessage}"
+        }
+
+        if (totalLines == 0) {
+            return "resolved_path: ${file.absolutePath}\nФайл '${file.name}' пуст (0 строк)."
+        }
+        if (safeStart > totalLines) {
+            return "resolved_path: ${file.absolutePath}\nОшибка: start_line ($safeStart) превышает число строк в файле ($totalLines)."
+        }
+
+        val actualEnd = minOf(safeEnd, totalLines)
+        return buildString {
+            append("resolved_path: ${file.absolutePath}\n")
+            append("Файл '${file.name}' · строки $safeStart..$actualEnd из $totalLines (${formatFileSize(file.length())}):\n")
+            append("```\n")
+            append(selected.joinToString("\n"))
+            append("\n```")
+            if (charTruncated) {
+                append("\n[Диапазон обрезан по лимиту объёма текста]")
+            }
+        }
+    }
+
+    fun editFile(
+        rawPath: String,
+        oldText: String,
+        newText: String,
+        replaceAll: Boolean = false,
+        dryRun: Boolean = false,
+        force: Boolean = false
+    ): String {
+        if (rawPath.isBlank()) return "Ошибка: путь к файлу не указан."
+        if (oldText.isEmpty()) return "Ошибка: параметр old_text не может быть пустым."
+        val file = try {
+            resolveFile(rawPath)
+        } catch (e: SecurityException) {
+            return "Ошибка: ${e.message}"
+        }
+        if (TrashStore.isTrashPath(file)) {
+            return "resolved_path: ${file.absolutePath}\nОшибка: редактирование внутри корзины (${TrashStore.DIR_NAME}) запрещена."
+        }
+        if (!file.exists()) {
+            return "resolved_path: ${file.absolutePath}\nОшибка: файл '${file.absolutePath}' не существует."
+        }
+        if (file.isDirectory) {
+            return "resolved_path: ${file.absolutePath}\nОшибка: '${file.absolutePath}' является папкой, а не файлом."
+        }
+        if (!force && !dryRun) {
+            checkStaleFileConflict(file)?.let { return it }
+        }
+
+        val original = try {
+            file.readText(Charsets.UTF_8)
+        } catch (e: Exception) {
+            return "resolved_path: ${file.absolutePath}\nОшибка чтения файла: ${e.localizedMessage}"
+        }
+
+        val matchOffsets = mutableListOf<Int>()
+        var searchFrom = 0
+        while (searchFrom <= original.length) {
+            val found = original.indexOf(oldText, searchFrom)
+            if (found < 0) break
+            matchOffsets += found
+            searchFrom = found + oldText.length.coerceAtLeast(1)
+        }
+
+        if (matchOffsets.isEmpty()) {
+            return "resolved_path: ${file.absolutePath}\n" +
+                "Ошибка: фрагмент old_text не найден в файле '${file.name}'. " +
+                "Прочитай актуальный фрагмент через read_file или read_file_range и передай точный текст с учётом пробелов и переносов строк."
+        }
+        if (matchOffsets.size > 1 && !replaceAll) {
+            val matchLines = matchOffsets.take(8).map { offset ->
+                1 + original.substring(0, offset).count { it == '\n' }
+            }
+            val linesHint = matchLines.joinToString(", ") + if (matchOffsets.size > 8) ", …" else ""
+            return "resolved_path: ${file.absolutePath}\n" +
+                "Ошибка: найдено ${matchOffsets.size} совпадений old_text (строки: $linesHint). " +
+                "Уточни old_text, добавив больше окружающего контекста для уникальности, либо передай replace_all=true."
+        }
+
+        val updated = if (replaceAll) {
+            original.replace(oldText, newText)
+        } else {
+            val idx = matchOffsets.first()
+            original.substring(0, idx) + newText + original.substring(idx + oldText.length)
+        }
+
+        val diff = FileChangeTracker.LineDiff.compare(original, updated)
+        val replacements = if (replaceAll) matchOffsets.size else 1
+
+        if (dryRun) {
+            return buildString {
+                append("resolved_path: ${file.absolutePath}\n")
+                append("Режим предпросмотра (dry-run): файл '${file.name}' не изменён.\n")
+                append("Планируется замен: $replacements (+${diff.added} / −${diff.removed} строк).\n")
+                if (!diff.preview.isNullOrBlank()) {
+                    append("```diff\n")
+                    append(diff.preview)
+                    append("\n```")
+                }
+            }
+        }
+
+        return try {
+            val backup = TrashStore.recordOverwrite(file)
+            file.writeText(updated, Charsets.UTF_8)
+            recordFileReadSnapshot(file)
+            buildString {
+                append("resolved_path: ${file.absolutePath}\n")
+                if (backup != null) {
+                    append(TrashStore.markerLine(backup.id, TrashStore.EntryKind.OVERWRITE)).append("\n")
+                }
+                append("Файл '${file.name}' точечно обновлён (замен: $replacements, +${diff.added} / −${diff.removed} строк, размер: ${formatFileSize(file.length())}).")
+                if (backup != null) {
+                    append("\nПрежняя версия сохранена в корзине: вернуть её можно кнопкой «Отменить».")
+                } else {
+                    append("\nПрежняя версия не сохранена: файл больше ${formatFileSize(TrashStore.OVERWRITE_BACKUP_LIMIT_BYTES)}.")
+                }
+            }
+        } catch (e: Exception) {
+            "resolved_path: ${file.absolutePath}\nОшибка при редактировании файла: ${e.localizedMessage}"
+        }
+    }
+
+    fun writeFile(rawPath: String, content: String, append: Boolean, force: Boolean = false): String {
         if (rawPath.isBlank()) return "Ошибка: путь к файлу не указан."
         val file = try {
             resolveFile(rawPath)
@@ -1364,9 +1634,14 @@ object ToolDispatcher {
             return "resolved_path: ${file.absolutePath}\nОшибка: родительской папки нет: '${parent.absolutePath}'. Сначала проверь папку через list_dir и создай её тулом create_dir."
         }
 
+        if (!force && !append && file.exists() && file.isFile) {
+            checkStaleFileConflict(file)?.let { return it }
+        }
+
         return try {
             if (append && file.exists()) {
                 file.appendText(content, Charsets.UTF_8)
+                recordFileReadSnapshot(file)
                 "resolved_path: ${file.absolutePath}\nТекст успешно добавлен в конец файла: '${file.absolutePath}'. Новый размер: ${formatFileSize(file.length())}."
             } else {
                 // Прежнюю версию сохраняем ДО записи: если запись сорвётся
@@ -1374,6 +1649,7 @@ object ToolDispatcher {
                 val overwritten = file.exists() && file.isFile
                 val backup = if (overwritten) TrashStore.recordOverwrite(file) else null
                 file.writeText(content, Charsets.UTF_8)
+                recordFileReadSnapshot(file)
                 buildString {
                     append("resolved_path: ${file.absolutePath}\n")
                     if (backup != null) {
@@ -1749,16 +2025,25 @@ object ToolDispatcher {
         }
 
         return try {
+            val destExisted = dest.exists()
+            val overwriteBackup = if (destExisted && dest.isFile) TrashStore.recordOverwrite(dest) else null
             if (src.isDirectory) {
                 val ok = src.copyRecursively(dest, overwrite = true)
                 if (!ok) {
                     "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nОшибка при копировании: не удалось скопировать папку '${src.name}' целиком."
                 } else {
-                    "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nresolved_path: ${dest.absolutePath}\nПапка '${src.name}' успешно скопирована в '${dest.absolutePath}'."
+                    val createdEntry = if (!destExisted) TrashStore.recordCreate(dest) else null
+                    val marker = createdEntry?.let { TrashStore.markerLine(it.id, TrashStore.EntryKind.CREATE) + "\n" }.orEmpty()
+                    "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nresolved_path: ${dest.absolutePath}\n${marker}Папка '${src.name}' успешно скопирована в '${dest.absolutePath}'."
                 }
             } else {
                 src.copyTo(dest, overwrite = true)
-                "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nresolved_path: ${dest.absolutePath}\nФайл '${src.name}' успешно скопирован в '${dest.absolutePath}' (${formatFileSize(dest.length())})."
+                val marker = when {
+                    overwriteBackup != null -> TrashStore.markerLine(overwriteBackup.id, TrashStore.EntryKind.OVERWRITE) + "\n"
+                    !destExisted -> TrashStore.recordCreate(dest)?.let { TrashStore.markerLine(it.id, TrashStore.EntryKind.CREATE) + "\n" }.orEmpty()
+                    else -> ""
+                }
+                "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nresolved_path: ${dest.absolutePath}\n${marker}Файл '${src.name}' успешно скопирован в '${dest.absolutePath}' (${formatFileSize(dest.length())})."
             }
         } catch (e: Exception) {
             "resolved_path_src: ${src.absolutePath}\nresolved_path_dst: ${dest.absolutePath}\nОшибка при копировании: ${e.localizedMessage}"
@@ -3037,6 +3322,7 @@ object ToolDispatcher {
         // удаление и перезапись
         "delete_file",
         "write_file",
+        "edit_file",
         "move_file",
         "copy_file",
         // архивы: распаковка и упаковка перезаписывают существующие файлы
@@ -3060,6 +3346,26 @@ object ToolDispatcher {
         "termux_run",
         "shizuku_run"
     )
+
+    /** Безопасные read-only инструменты, которые можно выполнять параллельно в одном шаге агента. */
+    val READ_ONLY_TOOLS: Set<String> = setOf(
+        "read_file",
+        "read_file_range",
+        "list_dir",
+        "search_files",
+        "get_folder_summary",
+        "get_storage_summary",
+        "find_largest_files",
+        "find_junk_files",
+        "web_search",
+        "web_fetch",
+        "clipboard_read"
+    )
+
+    fun isReadOnlyOperation(toolName: String): Boolean {
+        val cleanToolName = toolName.substringAfterLast(":")
+        return cleanToolName in READ_ONLY_TOOLS && cleanToolName !in DANGEROUS_OPERATIONS
+    }
 
     fun isCriticalOperation(toolName: String): Boolean {
         val cleanToolName = toolName.substringAfterLast(":")
@@ -3095,6 +3401,24 @@ object ToolDispatcher {
                             "Безвозвратно данные удаляются только при очистке корзины.",
                     preview = previewForPath(path),
                     items = items
+                )
+            }
+            "edit_file" -> {
+                val path = args.optString("path", "").trim()
+                val oldText = args.optString("old_text", "")
+                val newText = args.optString("new_text", "")
+                val replaceAll = args.optBoolean("replace_all", false)
+                val dryRun = args.optBoolean("dry_run", false)
+                val diff = FileChangeTracker.LineDiff.compare(oldText, newText)
+                CriticalActionInfo(
+                    title = if (dryRun) "Предпросмотр правки файла" else "Точечная правка файла",
+                    details = "Файл: $path" + if (replaceAll) " (заменить все совпадения)" else "",
+                    warning = if (dryRun) {
+                        "Режим dry-run: файл на диске изменён не будет."
+                    } else {
+                        "Указанный фрагмент будет заменён. Прежняя версия сохранится в корзине и откатывается кнопкой «Отменить»."
+                    },
+                    preview = diff.preview ?: "+${diff.added} / −${diff.removed} строк"
                 )
             }
             "write_file" -> {
@@ -3259,6 +3583,8 @@ object ToolDispatcher {
                 }
             }
             "read_file" -> "Читаю ${shortName("path").ifBlank { "файл" }}"
+            "read_file_range" -> "Читаю строки ${shortName("path").ifBlank { "файла" }}"
+            "edit_file" -> "Редактирую ${shortName("path").ifBlank { "файл" }}"
             "write_file" -> "Пишу ${shortName("path").ifBlank { "файл" }}"
             "delete_file" -> "Удаляю ${shortName("path").ifBlank { "объект" }}"
             "create_dir" -> "Создаю папку ${shortName("path").ifBlank { "" }}".trim()

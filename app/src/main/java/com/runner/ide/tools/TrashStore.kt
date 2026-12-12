@@ -82,6 +82,10 @@ object TrashStore {
     @Volatile
     private var activeGroupId: String? = null
 
+    /** Идентификатор активного хода агента (turnId) для отката одного шага/хода. */
+    @Volatile
+    private var activeTurnId: String? = null
+
     /** Вид записи: удаление (объект в корзине), перемещение, перезапись или создание нового файла/папки. */
     enum class EntryKind { DELETE, MOVE, OVERWRITE, CREATE }
 
@@ -116,8 +120,13 @@ object TrashStore {
          */
         val declaredKind: EntryKind? = null,
         /** Идентификатор группы операций (чекпоинта AI-задачи), в рамках которой создана запись. */
-        val groupId: String? = null
+        val groupId: String? = null,
+        /** Идентификатор хода агента (turnId), в рамках которого выполнена операция. */
+        val turnId: String? = null
     ) {
+        /** Алиас [groupId] для совместимости с терминологией задач. */
+        val taskId: String? get() = groupId
+
         val fileCount: Int get() = items.sumOf { it.fileCount }
 
         /** Удаление, если хотя бы один объект реально лежит в корзине. */
@@ -175,10 +184,11 @@ object TrashStore {
 
     // --- Группировка операций (чекпоинт задачи) ---
 
-    /** Открывает группу операций: все последующие записи в корзину получат [groupId]. */
+    /** Открывает группу операций: все последующие записи в корзину получат [groupId] и [turnId]. */
     @Synchronized
-    fun beginGroup(groupId: String) {
+    fun beginGroup(groupId: String, turnId: String? = null) {
         activeGroupId = groupId.trim().ifEmpty { null }
+        activeTurnId = turnId?.trim()?.ifEmpty { null }
     }
 
     /** Закрывает активную группу операций (если [groupId] задан — закрывает только при совпадении). */
@@ -186,11 +196,15 @@ object TrashStore {
     fun endGroup(groupId: String? = null) {
         if (groupId == null || activeGroupId == groupId) {
             activeGroupId = null
+            activeTurnId = null
         }
     }
 
     /** Текущий идентификатор активной группы операций, либо null. */
     fun currentGroupId(): String? = activeGroupId
+
+    /** Текущий идентификатор активного хода агента, либо null. */
+    fun currentTurnId(): String? = activeTurnId
 
     // --- Чтение состояния ---
 
@@ -207,6 +221,16 @@ object TrashStore {
         if (groupId.isBlank()) return emptyList()
         return when (val res = readManifestResult()) {
             is ManifestRead.Ok -> res.entries.filter { it.groupId == groupId }
+            ManifestRead.ReadError -> emptyList()
+        }
+    }
+
+    /** Записи конкретного хода агента (turnId), от новых к старым для обратного отката. */
+    @Synchronized
+    fun listByTurn(turnId: String): List<TrashEntry> {
+        if (turnId.isBlank()) return emptyList()
+        return when (val res = readManifestResult()) {
+            is ManifestRead.Ok -> res.entries.filter { it.turnId == turnId }
             ManifestRead.ReadError -> emptyList()
         }
     }
@@ -301,7 +325,8 @@ object TrashStore {
             at = System.currentTimeMillis(),
             items = items,
             totalBytes = items.sumOf { it.sizeBytes },
-            groupId = activeGroupId
+            groupId = activeGroupId,
+            turnId = activeTurnId
         )
 
         manifest.add(0, entry)
@@ -370,7 +395,8 @@ object TrashStore {
             at = System.currentTimeMillis(),
             items = items,
             totalBytes = 0L,
-            groupId = activeGroupId
+            groupId = activeGroupId,
+            turnId = activeTurnId
         )
 
         manifest.add(0, entry)
@@ -429,7 +455,8 @@ object TrashStore {
             items = listOf(item),
             totalBytes = copy.length(),
             declaredKind = EntryKind.OVERWRITE,
-            groupId = activeGroupId
+            groupId = activeGroupId,
+            turnId = activeTurnId
         )
 
         manifest.add(0, entry)
@@ -468,7 +495,8 @@ object TrashStore {
             items = listOf(item),
             totalBytes = 0L,
             declaredKind = EntryKind.CREATE,
-            groupId = groupIdOverride ?: activeGroupId
+            groupId = groupIdOverride ?: activeGroupId,
+            turnId = activeTurnId
         )
 
         manifest.add(0, entry)
@@ -652,6 +680,25 @@ object TrashStore {
     fun restoreGroup(groupId: String): RestoreOutcome {
         if (groupId.isBlank()) return RestoreOutcome(0, 0, emptyList())
         val entries = listByGroup(groupId)
+        if (entries.isEmpty()) return RestoreOutcome(0, 0, emptyList())
+
+        var restored = 0
+        var failed = 0
+        val renamedTo = mutableListOf<String>()
+        entries.forEach { entry ->
+            val outcome = restore(entry.id)
+            restored += outcome.restored
+            failed += outcome.failed
+            renamedTo += outcome.renamedTo
+        }
+        return RestoreOutcome(restored, failed, renamedTo)
+    }
+
+    /** Откатывает все записи указанного хода [turnId] в обратном хронологическом порядке. */
+    @Synchronized
+    fun restoreTurn(turnId: String): RestoreOutcome {
+        if (turnId.isBlank()) return RestoreOutcome(0, 0, emptyList())
+        val entries = listByTurn(turnId)
         if (entries.isEmpty()) return RestoreOutcome(0, 0, emptyList())
 
         var restored = 0
@@ -996,7 +1043,8 @@ object TrashStore {
                         "create" -> EntryKind.CREATE
                         else -> null
                     },
-                    groupId = obj.optStringSafe("groupId").trim().ifEmpty { null }
+                    groupId = obj.optStringSafe("groupId").trim().ifEmpty { null },
+                    turnId = obj.optStringSafe("turnId").trim().ifEmpty { null }
                 )
             }.toMutableList()
             ManifestRead.Ok(entries)
@@ -1035,6 +1083,7 @@ object TrashStore {
                     put("totalBytes", entry.totalBytes)
                     entry.declaredKind?.let { put("op", it.name.lowercase()) }
                     entry.groupId?.let { put("groupId", it) }
+                    entry.turnId?.let { put("turnId", it) }
                     put("items", items)
                 }
             )

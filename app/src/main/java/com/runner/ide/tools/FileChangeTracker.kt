@@ -21,6 +21,7 @@ object FileChangeTracker {
 
     private val TRACKED_TOOLS = setOf(
         "write_file",
+        "edit_file",
         "delete_file",
         "move_file",
         "copy_file",
@@ -47,8 +48,10 @@ object FileChangeTracker {
         val changes: List<FileChange> = emptyList(),
         val trashEntryIds: List<String> = emptyList(),
         val createdPaths: List<String> = emptyList(),
-        val status: CheckpointStatus = CheckpointStatus.RECORDING
+        val status: CheckpointStatus = CheckpointStatus.RECORDING,
+        val turnId: String? = null
     ) {
+        val taskId: String get() = groupId
         val changeCount: Int get() = changes.size
         val distinctFileCount: Int get() = changes.map { it.path }.distinct().size
         val totalLinesAdded: Int get() = changes.sumOf { it.linesAdded ?: 0 }
@@ -64,14 +67,15 @@ object FileChangeTracker {
      * Открывает новый чекпоинт задачи и включает группировку операций в [TrashStore].
      */
     @Synchronized
-    fun beginTaskCheckpoint(groupId: String = newGroupId()): TaskCheckpoint {
+    fun beginTaskCheckpoint(groupId: String = newGroupId(), turnId: String? = null): TaskCheckpoint {
         val checkpoint = TaskCheckpoint(
             groupId = groupId,
             startedAt = System.currentTimeMillis(),
-            status = CheckpointStatus.RECORDING
+            status = CheckpointStatus.RECORDING,
+            turnId = turnId
         )
         activeCheckpoint = checkpoint
-        TrashStore.beginGroup(groupId)
+        TrashStore.beginGroup(groupId, turnId)
         return checkpoint
     }
 
@@ -182,7 +186,8 @@ object FileChangeTracker {
         val oldText: String?,
         val oldBytes: Long?,
         val newText: String?,
-        val append: Boolean
+        val append: Boolean,
+        val dryRun: Boolean = false
     )
 
     fun prepare(toolName: String, argsJson: String): Probe? {
@@ -196,6 +201,7 @@ object FileChangeTracker {
         return try {
             when (clean) {
                 "write_file" -> prepareWrite(args)
+                "edit_file" -> prepareEdit(args)
                 "delete_file" -> Probe(
                     tool = clean,
                     path = args.optString("path").trim(),
@@ -266,6 +272,7 @@ object FileChangeTracker {
         return try {
             when (probe.tool) {
                 "write_file" -> finishWrite(probe)
+                "edit_file" -> finishEdit(probe)
                 "delete_file" -> {
                     val entry = entryFromOutput(output)
                     FileChange(
@@ -383,6 +390,71 @@ object FileChangeTracker {
             path = file.absolutePath,
             itemCount = trashEntry?.fileCount?.takeIf { it > 0 } ?: 1,
             bytes = trashEntry?.totalBytes ?: fallbackBytes
+        )
+    }
+
+    private fun prepareEdit(args: JSONObject): Probe {
+        val rawPath = args.optString("path").trim()
+        val file = try {
+            ToolDispatcher.resolvePath(rawPath)
+        } catch (_: Exception) {
+            File(rawPath)
+        }
+        val exists = file.exists() && file.isFile
+        val oldBytes = if (exists) file.length() else null
+        val oldText = if (exists && file.length() in 1..MAX_DIFF_BYTES) {
+            try {
+                file.readText()
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        return Probe(
+            tool = "edit_file",
+            path = file.absolutePath,
+            existed = exists,
+            oldText = oldText,
+            oldBytes = oldBytes,
+            newText = null,
+            append = false,
+            dryRun = args.optBoolean("dry_run", false)
+        )
+    }
+
+    private fun finishEdit(probe: Probe): FileChange? {
+        if (probe.dryRun) return null
+        val file = File(probe.path)
+        if (!file.exists() || !file.isFile) return null
+        val newBytes = file.length()
+        val after = if (newBytes in 0..MAX_DIFF_BYTES) {
+            try {
+                file.readText()
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        if (probe.oldText != null && after != null) {
+            val diff = LineDiff.compare(probe.oldText, after)
+            if (diff.added == 0 && diff.removed == 0) return null
+            return FileChange(
+                kind = FileChangeKind.MODIFIED,
+                path = probe.path,
+                itemCount = 1,
+                bytes = newBytes,
+                linesAdded = diff.added,
+                linesRemoved = diff.removed,
+                diff = diff.preview
+            )
+        }
+        return FileChange(
+            kind = FileChangeKind.MODIFIED,
+            path = probe.path,
+            itemCount = 1,
+            bytes = newBytes
         )
     }
 

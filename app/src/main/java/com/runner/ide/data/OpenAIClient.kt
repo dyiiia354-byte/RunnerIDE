@@ -1742,9 +1742,27 @@ class OpenAIClient {
 
         if (!anyDropped) return messages
 
+        val dropped = all.indices.filter { !keep[it] }.map { all[it] }
+        val summaryBudget = ((budgetChars - totalChars).coerceAtLeast(0)).coerceAtMost(2400)
+        val summaryText = if (summaryBudget >= 320) {
+            buildCompactHistorySummary(dropped, maxSummaryChars = summaryBudget - 80)
+        } else {
+            ""
+        }
+
         return JSONArray().apply {
+            var summaryInserted = false
             for (idx in all.indices) {
-                if (keep[idx]) put(all[idx])
+                if (keep[idx]) {
+                    put(all[idx])
+                    if (idx == 0 && !summaryInserted && summaryText.isNotBlank()) {
+                        put(JSONObject().apply {
+                            put("role", "system")
+                            put("content", summaryText)
+                        })
+                        summaryInserted = true
+                    }
+                }
             }
         }
     }
@@ -1795,6 +1813,80 @@ class OpenAIClient {
 
         const val DEFAULT_CONTEXT_BUDGET_CHARS = 600_000
         const val RETRY_TICK_MS = 120L
+
+        /**
+         * Строит компактное детерминированное резюме вытесненных ранних сообщений сессии,
+         * чтобы длинный диалог не терял цель задачи и список уже затронутых файлов.
+         */
+        internal fun buildCompactHistorySummary(
+            droppedMessages: List<JSONObject>,
+            maxSummaryChars: Int = 2400
+        ): String {
+            if (droppedMessages.isEmpty() || maxSummaryChars < 120) return ""
+            val userGoals = mutableListOf<String>()
+            val assistantNotes = mutableListOf<String>()
+            val touchedTools = LinkedHashSet<String>()
+
+            for (msg in droppedMessages) {
+                val role = msg.optNullableString("role").orEmpty()
+                val rawContent = when (val c = msg.opt("content")) {
+                    is String -> c
+                    is JSONArray -> buildString {
+                        for (k in 0 until c.length()) {
+                            val part = c.optJSONObject(k) ?: continue
+                            if (part.optString("type") == "text") {
+                                append(part.optString("text")).append(' ')
+                            }
+                        }
+                    }
+                    else -> ""
+                }.replace(Regex("\s+"), " ").trim()
+
+                when (role) {
+                    "user" -> if (rawContent.isNotBlank()) {
+                        userGoals += rawContent.take(180)
+                    }
+                    "assistant" -> {
+                        if (rawContent.isNotBlank() && !rawContent.startsWith("[Резюме")) {
+                            assistantNotes += rawContent.take(180)
+                        }
+                        val tc = msg.optJSONArray("tool_calls")
+                        if (tc != null) {
+                            for (k in 0 until tc.length()) {
+                                val fn = tc.optJSONObject(k)?.optJSONObject("function") ?: continue
+                                val name = fn.optString("name").substringAfterLast(':').trim()
+                                if (name.isNotBlank()) touchedTools += name
+                            }
+                        }
+                    }
+                    "tool" -> {
+                        val name = msg.optNullableString("name")?.substringAfterLast(':')?.trim().orEmpty()
+                        if (name.isNotBlank()) touchedTools += name
+                    }
+                }
+            }
+
+            if (userGoals.isEmpty() && assistantNotes.isEmpty() && touchedTools.isEmpty()) return ""
+
+            val built = buildString {
+                append("[Краткое резюме ранних шагов сессии (${droppedMessages.size} сообщений сжато)]\n")
+                if (userGoals.isNotEmpty()) {
+                    append("Запросы пользователя:\n")
+                    userGoals.take(5).forEach { append("- ").append(it).append("\n") }
+                }
+                if (touchedTools.isNotEmpty()) {
+                    append("Использованные инструменты: ")
+                    append(touchedTools.take(12).joinToString(", "))
+                    append("\n")
+                }
+                if (assistantNotes.isNotEmpty()) {
+                    append("Ключевые выводы агента:\n")
+                    assistantNotes.takeLast(4).forEach { append("- ").append(it).append("\n") }
+                }
+            }.trim()
+
+            return if (built.length <= maxSummaryChars) built else built.take(maxSummaryChars - 1).trimEnd() + "…"
+        }
 
         internal fun isKnownStreamUsageHost(endpoint: String): Boolean {
             val host = extractHost(endpoint)

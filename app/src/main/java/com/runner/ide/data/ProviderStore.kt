@@ -160,6 +160,34 @@ class ProviderStore(context: Context) {
         prefs.edit().putString(KEY_ACTIVE_ID, id).apply()
     }
 
+    /** Упорядоченный список ID резервных провайдеров для авто-fallback при 429/401/таймауте. */
+    fun fallbackProviderIds(): List<String> = synchronized(storeLock) {
+        val raw = prefs.getString(KEY_FALLBACK_IDS, null) ?: return@synchronized emptyList()
+        try {
+            val arr = JSONArray(raw)
+            (0 until arr.length())
+                .mapNotNull { (arr.opt(it) as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                .distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setFallbackProviderIds(ids: List<String>) = synchronized(storeLock) {
+        val clean = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val arr = JSONArray().apply { clean.forEach { put(it) } }
+        prefs.edit().putString(KEY_FALLBACK_IDS, arr.toString()).apply()
+    }
+
+    /**
+     * Формирует цепочку провайдеров для запроса: сначала [primaryId], затем готовые
+     * резервные провайдеры (с непустым ключом, URL и выбранной моделью) без дублей.
+     */
+    fun resolveFallbackChain(
+        primaryId: String,
+        providers: List<Provider> = loadProviders()
+    ): List<Provider> = buildFallbackChain(primaryId, fallbackProviderIds(), providers)
+
     fun upsert(provider: Provider): List<Provider> = synchronized(storeLock) {
         val current = loadProvidersLocked().toMutableList()
         val index = current.indexOfFirst { it.id == provider.id }
@@ -174,6 +202,10 @@ class ProviderStore(context: Context) {
         saveProvidersLocked(safe)
         if (activeProviderId() == id) {
             prefs.edit().putString(KEY_ACTIVE_ID, safe.first().id).apply()
+        }
+        val currentFallbacks = fallbackProviderIds()
+        if (id in currentFallbacks) {
+            setFallbackProviderIds(currentFallbacks.filterNot { it == id })
         }
         safe
     }
@@ -313,6 +345,8 @@ class ProviderStore(context: Context) {
                                         if (model.reasoningMetadataKnown) {
                                             put("reasoningMetadataKnown", true)
                                         }
+                                        model.promptPricePerMillionUsd?.let { put("promptPricePerM", it) }
+                                        model.completionPricePerMillionUsd?.let { put("completionPricePerM", it) }
                                     }
                                 )
                             }
@@ -373,7 +407,9 @@ class ProviderStore(context: Context) {
                         contextLength = raw.optInt("contextLength", 0).takeIf { it > 0 },
                         supportedReasoningEfforts = supportedEfforts,
                         defaultReasoningEffort = defaultEffort,
-                        reasoningMetadataKnown = metadataKnown
+                        reasoningMetadataKnown = metadataKnown,
+                        promptPricePerMillionUsd = raw.optDouble("promptPricePerM", Double.NaN).takeIf { it.isFinite() && it >= 0.0 },
+                        completionPricePerMillionUsd = raw.optDouble("completionPricePerM", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
                     )
                 }
                 else -> Unit
@@ -393,8 +429,27 @@ class ProviderStore(context: Context) {
         private const val KEY_BLOB = "providers_blob"
         private const val KEY_BLOB_FALLBACK = "providers_blob_plain"
         private const val KEY_ACTIVE_ID = "active_provider_id"
+        private const val KEY_FALLBACK_IDS = "fallback_provider_ids"
 
         const val DEFAULT_PROVIDER_ID = "groq"
+
+        /** Чистая функция построения цепочки провайдеров (удобна для unit-тестов). */
+        internal fun buildFallbackChain(
+            primaryId: String,
+            fallbackIds: List<String>,
+            providers: List<Provider>
+        ): List<Provider> {
+            val byId = providers.associateBy { it.id }
+            val result = LinkedHashMap<String, Provider>()
+            byId[primaryId]?.let { result[it.id] = it }
+            fallbackIds.forEach { fid ->
+                val candidate = byId[fid]
+                if (candidate != null && candidate.isReady && candidate.activeModel.isNotBlank()) {
+                    result.putIfAbsent(candidate.id, candidate)
+                }
+            }
+            return result.values.toList()
+        }
 
         internal data class StoredProvidersResolution(
             val json: String,

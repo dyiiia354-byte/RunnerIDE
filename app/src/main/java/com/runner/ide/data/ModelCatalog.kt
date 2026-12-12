@@ -25,7 +25,11 @@ data class ModelInfo(
     /** Уровень по умолчанию от провайдера (если отдал, например OpenRouter reasoning.default_effort). */
     val defaultReasoningEffort: ReasoningEffort? = null,
     /** Провайдер явно вернул метаданные параметров/reasoning (отличает «не умеет» от «не обновлялось»). */
-    val reasoningMetadataKnown: Boolean = false
+    val reasoningMetadataKnown: Boolean = false,
+    /** Стоимость 1M входных токенов в USD (если известна от провайдера). */
+    val promptPricePerMillionUsd: Double? = null,
+    /** Стоимость 1M выходных токенов в USD (если известна от провайдера). */
+    val completionPricePerMillionUsd: Double? = null
 ) {
     /** Что показывать в списке: человекочитаемое имя, если оно есть, без технического префикса models/. */
     val label: String get() = (name.ifBlank { id }).removePrefix("models/")
@@ -389,6 +393,10 @@ object ModelCatalog {
                         rawDefaultEffort = reasoningObj?.optNullableString("default_effort")
                     )
 
+                    val pricingObj = item.optJSONObject("pricing")
+                    val promptPricePerM = parseUsdPerMillion(pricingObj?.opt("prompt"))
+                    val completionPricePerM = parseUsdPerMillion(pricingObj?.opt("completion"))
+
                     val cleanName = displayName.takeIf { it.isNotBlank() && it != id }.orEmpty()
 
                     models[id] = ModelInfo(
@@ -397,7 +405,9 @@ object ModelCatalog {
                         contextLength = contextLength,
                         supportedReasoningEfforts = reasoningSpec.supportedEfforts,
                         defaultReasoningEffort = reasoningSpec.defaultEffort,
-                        reasoningMetadataKnown = reasoningSpec.metadataKnown
+                        reasoningMetadataKnown = reasoningSpec.metadataKnown,
+                        promptPricePerMillionUsd = promptPricePerM,
+                        completionPricePerMillionUsd = completionPricePerM
                     )
                 }
 
@@ -416,6 +426,64 @@ object ModelCatalog {
             Result.failure(IOException("Не удалось разобрать ответ: ${e.localizedMessage ?: "некорректный формат"}"))
         } finally {
             cancelHandle?.dispose()
+        }
+    }
+
+    /** Парсит цену за 1 токен (формат OpenRouter: строка или число в USD) и переводит в USD за 1M токенов. */
+    internal fun parseUsdPerMillion(raw: Any?): Double? {
+        val perToken = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        } ?: return null
+        if (!perToken.isFinite() || perToken < 0.0) return null
+        return perToken * 1_000_000.0
+    }
+
+    /**
+     * Оценивает стоимость запроса/задачи в USD по тарифам [modelInfo] или встроенной таблице ориентиров.
+     * Возвращает 0.0 для бесплатных моделей (`:free`) и null, если тариф неизвестен.
+     */
+    fun estimateCostUsd(
+        modelId: String,
+        promptTokens: Long,
+        completionTokens: Long,
+        modelInfo: ModelInfo? = null
+    ): Double? {
+        val safePrompt = promptTokens.coerceAtLeast(0L)
+        val safeCompletion = completionTokens.coerceAtLeast(0L)
+        if (safePrompt == 0L && safeCompletion == 0L) return 0.0
+
+        val explicitPrompt = modelInfo?.promptPricePerMillionUsd
+        val explicitCompletion = modelInfo?.completionPricePerMillionUsd
+        if (explicitPrompt != null || explicitCompletion != null) {
+            val pRate = (explicitPrompt ?: 0.0).coerceAtLeast(0.0)
+            val cRate = (explicitCompletion ?: pRate).coerceAtLeast(0.0)
+            return (safePrompt * pRate + safeCompletion * cRate) / 1_000_000.0
+        }
+
+        val rates = fallbackRatesPerMillion(modelId) ?: return null
+        return (safePrompt * rates.first + safeCompletion * rates.second) / 1_000_000.0
+    }
+
+    /** Ориентировочные тарифы (USD за 1M input / 1M output), если провайдер не отдаёт pricing. */
+    private fun fallbackRatesPerMillion(modelId: String): Pair<Double, Double>? {
+        val id = modelId.removePrefix("models/").lowercase()
+        if (id.isBlank()) return null
+        return when {
+            id.endsWith(":free") -> 0.0 to 0.0
+            "deepseek" in id && ("reasoner" in id || "r1" in id || "pro" in id) -> 0.55 to 2.19
+            "deepseek" in id -> 0.27 to 1.10
+            "claude" in id && "opus" in id -> 15.0 to 75.0
+            "claude" in id && "haiku" in id -> 0.80 to 4.00
+            "claude" in id -> 3.00 to 15.00
+            "gemini" in id && "lite" in id -> 0.075 to 0.30
+            "gemini" in id && "flash" in id -> 0.15 to 0.60
+            "gemini" in id && ("pro" in id || "hydrogen" in id) -> 1.25 to 5.00
+            "gpt" in id && ("mini" in id || "nano" in id || "20b" in id) -> 0.15 to 0.60
+            "gpt" in id -> 2.50 to 10.00
+            "qwen" in id || "llama" in id || "nemotron" in id || "glm" in id -> 0.20 to 0.60
+            else -> null
         }
     }
 

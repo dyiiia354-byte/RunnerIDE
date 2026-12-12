@@ -17,7 +17,8 @@ data class UsageEvent(
     val model: String,
     val sessionId: String?,
     val promptTokens: Int,
-    val completionTokens: Int
+    val completionTokens: Int,
+    val estimatedCostUsd: Double = 0.0
 ) {
     val totalTokens: Int get() = promptTokens + completionTokens
 }
@@ -25,14 +26,16 @@ data class UsageEvent(
 data class UsageTotals(
     val requests: Int = 0,
     val promptTokens: Long = 0,
-    val completionTokens: Long = 0
+    val completionTokens: Long = 0,
+    val estimatedCostUsd: Double = 0.0
 ) {
     val totalTokens: Long get() = promptTokens + completionTokens
 
     operator fun plus(other: UsageTotals): UsageTotals = UsageTotals(
         requests = requests + other.requests,
         promptTokens = promptTokens + other.promptTokens,
-        completionTokens = completionTokens + other.completionTokens
+        completionTokens = completionTokens + other.completionTokens,
+        estimatedCostUsd = estimatedCostUsd + other.estimatedCostUsd
     )
 }
 
@@ -80,14 +83,27 @@ class UsageStore(context: Context) {
         completionTokens: Int
     ) {
         if (promptTokens <= 0 && completionTokens <= 0) return
+        val safePrompt = promptTokens.coerceAtLeast(0)
+        val safeCompletion = completionTokens.coerceAtLeast(0)
+        val normalizedModel = model.removePrefix("models/")
+        val modelInfo = provider.models.firstOrNull {
+            it.id.removePrefix("models/").equals(normalizedModel, ignoreCase = true)
+        }
+        val estimatedCost = ModelCatalog.estimateCostUsd(
+            modelId = model,
+            promptTokens = safePrompt.toLong(),
+            completionTokens = safeCompletion.toLong(),
+            modelInfo = modelInfo
+        ) ?: 0.0
         val event = UsageEvent(
             timestamp = System.currentTimeMillis(),
             providerId = provider.id,
             providerName = provider.name,
             model = model,
             sessionId = sessionId,
-            promptTokens = promptTokens.coerceAtLeast(0),
-            completionTokens = completionTokens.coerceAtLeast(0)
+            promptTokens = safePrompt,
+            completionTokens = safeCompletion,
+            estimatedCostUsd = estimatedCost
         )
         val shouldPersist: Boolean
         synchronized(lock) {
@@ -126,7 +142,8 @@ class UsageStore(context: Context) {
                             model = item.optNullableString("model").orEmpty(),
                             sessionId = item.optNullableString("sessionId")?.takeIf { it.isNotBlank() },
                             promptTokens = prompt,
-                            completionTokens = completion
+                            completionTokens = completion,
+                            estimatedCostUsd = item.optDouble("costUsd", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                         )
                     )
                 }
@@ -148,6 +165,9 @@ class UsageStore(context: Context) {
                     put("sessionId", event.sessionId.orEmpty())
                     put("prompt", event.promptTokens)
                     put("completion", event.completionTokens)
+                    if (event.estimatedCostUsd > 0.0) {
+                        put("costUsd", event.estimatedCostUsd)
+                    }
                 }
             )
         }
@@ -177,6 +197,16 @@ fun List<UsageEvent>.totals(): UsageTotals = fold(UsageTotals()) { total, event 
     total + UsageTotals(
         requests = 1,
         promptTokens = event.promptTokens.toLong(),
-        completionTokens = event.completionTokens.toLong()
+        completionTokens = event.completionTokens.toLong(),
+        estimatedCostUsd = event.estimatedCostUsd
     )
+}
+
+/** Форматирует ориентировочную стоимость в USD: «$0.0042», «$0.12», «<$0.0001». */
+fun formatCostUsd(costUsd: Double): String = when {
+    !costUsd.isFinite() || costUsd <= 0.0 -> "$0.00"
+    costUsd < 0.0001 -> "<$0.0001"
+    costUsd < 0.01 -> String.format(java.util.Locale.US, "$%.4f", costUsd)
+    costUsd < 1.0 -> String.format(java.util.Locale.US, "$%.3f", costUsd)
+    else -> String.format(java.util.Locale.US, "$%.2f", costUsd)
 }

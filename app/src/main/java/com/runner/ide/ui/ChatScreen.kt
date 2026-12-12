@@ -186,6 +186,7 @@ import com.runner.ide.ui.theme.GoogleSans
 import com.runner.ide.ui.theme.GoogleSansDisplay
 import com.runner.ide.ui.theme.MotionTokens
 import com.runner.ide.ui.theme.MotionSettings
+import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.SecondaryMint
 import com.runner.ide.ui.theme.Spacing
@@ -269,6 +270,8 @@ fun ChatScreen(
     }
     var showModelPicker by remember { mutableStateOf(false) }
     var showFolderSheet by remember { mutableStateOf(false) }
+    var showUsageSheet by remember { mutableStateOf(false) }
+    val contextChars by viewModel.contextChars.collectAsState()
     val listState = rememberLazyListState()
 
     val micLauncher = rememberLauncherForActivityResult(
@@ -867,6 +870,17 @@ fun ChatScreen(
         )
     }
 
+    if (showUsageSheet) {
+        val usageSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showUsageSheet = false },
+            sheetState = usageSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            UsageSettings(viewModel = viewModel)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -918,6 +932,14 @@ fun ChatScreen(
                     if (appSettings.readOnlyMode) {
                         ReadOnlyBadge()
                     }
+                    ContextUsageRingButton(
+                        contextChars = contextChars,
+                        contextBudgetChars = appSettings.contextBudgetChars,
+                        onClick = {
+                            viewModel.refreshContextChars()
+                            showUsageSheet = true
+                        }
+                    )
                     // Отмена последней обратимой операции. Операция уже была
                     // подтверждена один раз, поэтому кнопка одна и без лишних тапов —
                     // но диалог нужен: одна запись может вернуть десятки файлов.
@@ -1083,6 +1105,7 @@ fun ChatScreen(
                                                     ),
                                             isStreamingAnswer = hasStreaming,
                                             onUndoTrash = { viewModel.restoreFromTrash(it) },
+                                            onRollbackTurn = { viewModel.rollbackTurnOperations(it) },
                                             onOpenPreview = { previewSource = it },
                                             onOpenSources = { sourcesSheet = it },
                                             onOpenChanges = { changesSheet = it },
@@ -3229,6 +3252,7 @@ private fun TaskActivityCard(
     isActiveTurn: Boolean,
     isStreamingAnswer: Boolean = false,
     onUndoTrash: (String) -> Unit,
+    onRollbackTurn: ((List<String>) -> Unit)? = null,
     onOpenPreview: (WebPreviewSource) -> Unit,
     onOpenSources: (List<WebSource>) -> Unit,
     onOpenChanges: (List<FileChange>) -> Unit,
@@ -3246,6 +3270,7 @@ private fun TaskActivityCard(
             isActiveTurn = isActiveTurn,
             isStreamingAnswer = isStreamingAnswer,
             onUndoTrash = onUndoTrash,
+            onRollbackTurn = onRollbackTurn,
             onOpenPreview = onOpenPreview,
             onOpenSources = onOpenSources,
             onOpenChanges = onOpenChanges,
@@ -4768,6 +4793,51 @@ private fun WebSourceCard(
  * без пометки это выглядит как поломка, а не как защита, которую включил сам
  * пользователь.
  */
+/** Компактный кольцевой индикатор заполнения контекстного окна в шапке чата. */
+@Composable
+private fun ContextUsageRingButton(
+    contextChars: Int,
+    contextBudgetChars: Int,
+    onClick: () -> Unit
+) {
+    val budget = contextBudgetChars.coerceAtLeast(1)
+    val fraction = (contextChars.toFloat() / budget.toFloat()).coerceIn(0f, 1f)
+    val percent = (fraction * 100f).toInt()
+    val ringColor = when {
+        fraction >= 0.85f -> MaterialTheme.colorScheme.error
+        fraction >= 0.65f -> StatusWarning
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Row(
+        modifier = Modifier
+            .clip(RunnerShapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                progress = { fraction.coerceAtLeast(0.05f) },
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.2.dp,
+                color = ringColor,
+                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+        }
+        Text(
+            text = "$percent%",
+            color = if (fraction >= 0.65f) ringColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = TypeScale.micro,
+            fontFamily = RobotoMono,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun ReadOnlyBadge() {
     Surface(

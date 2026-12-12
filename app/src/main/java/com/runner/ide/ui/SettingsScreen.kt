@@ -2285,6 +2285,7 @@ private fun ProvidersList(
 ) {
     val providers by viewModel.providers.collectAsState()
     val activeProviderId by viewModel.activeProviderId.collectAsState()
+    val fallbackProviderIds by viewModel.fallbackProviderIds.collectAsState()
 
     Column(
         modifier = Modifier
@@ -2398,6 +2399,84 @@ private fun ProvidersList(
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(17.dp)
                     )
+                }
+            }
+        }
+
+        val readyBackups = providers.filter { it.isReady && it.id != activeProviderId }
+        if (readyBackups.isNotEmpty()) {
+            SettingsGroup {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Авто-fallback провайдеров",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "При ошибке 429, 401, 5xx или таймауте агент автоматически переключится на выбранный резервный провайдер.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption,
+                        lineHeight = 16.sp
+                    )
+                    readyBackups.forEachIndexed { idx, backup ->
+                        if (idx > 0) SettingsDivider()
+                        val orderIdx = fallbackProviderIds.indexOf(backup.id)
+                        val isSelected = orderIdx >= 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RunnerShapes.small)
+                                .clickable { viewModel.toggleFallbackProvider(backup.id) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = backup.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = TypeScale.label,
+                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                                )
+                                Text(
+                                    text = formatModelName(backup.activeModel),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = TypeScale.caption,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RunnerShapes.tiny)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            1.dp,
+                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        ),
+                                        RunnerShapes.tiny
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (isSelected) "Резерв #${orderIdx + 1}" else "Добавить",
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = TypeScale.caption,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
