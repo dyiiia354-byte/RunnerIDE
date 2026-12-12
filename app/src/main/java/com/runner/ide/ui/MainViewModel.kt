@@ -53,7 +53,6 @@ import com.runner.ide.data.SkillScope
 import com.runner.ide.data.SkillsStore
 import com.runner.ide.data.WebSource
 import com.runner.ide.data.db.ActiveAgentRunEntity
-import com.runner.ide.data.db.ChatDatabase
 import com.runner.ide.service.NotificationActionReceiver
 import com.runner.ide.tools.McpClient
 import com.runner.ide.tools.McpServerConfig

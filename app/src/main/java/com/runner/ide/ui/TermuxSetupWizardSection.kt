@@ -62,7 +62,10 @@ fun TermuxSetupWizardSection(
     var bootstrapOutput by remember { mutableStateOf<String?>(null) }
 
     val checklist = remember(refreshTick) { TermuxBridge.getSetupChecklist(context) }
-    val shizukuStatus = remember(refreshTick) { ShizukuBridge.status(context) }
+    val shizukuStatus = remember(refreshTick) {
+        if (ShizukuBridge.isInstalled(context)) "Установлен — доступен расширенный режим"
+        else "Не установлен (необязательно)"
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
