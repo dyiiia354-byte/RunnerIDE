@@ -1527,12 +1527,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val promptSource = buildString {
                 append("Кратко (до 10 пунктов) суммируй раннюю историю диалога для продолжения работы. ")
                 append("Сохрани: главную цель пользователя, принятые решения, изменённые файлы и открытые вопросы. ")
-                append("Без вводных слов.
-
-")
+                append("Без вводных слов.\n\n")
                 append(localSummary.ifBlank {
-                    olderMessages.take(20).joinToString("
-") {
+                    olderMessages.take(20).joinToString("\n") {
                         "${it.optString("role")}: ${it.optString("content").take(250)}"
                     }
                 })
@@ -1569,8 +1566,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
             if (aiSummary is AIResponseResult.TextResult && aiSummary.text.isNotBlank()) {
-                summaryText = "[Резюме ранних шагов сессии (${olderMessages.size} сообщений сжато)]
-" +
+                summaryText = "[Резюме ранних шагов сессии (${olderMessages.size} сообщений сжато)]\n" +
                     aiSummary.text.trim().take(2400)
             }
         }

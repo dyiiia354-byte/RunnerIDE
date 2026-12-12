@@ -421,8 +421,7 @@ object ToolDispatcher {
         val currentMod = file.lastModified()
         val currentLen = file.length()
         if (currentMod != snapshot.lastModified || currentLen != snapshot.length) {
-            return "resolved_path: ${file.absolutePath}
-" +
+            return "resolved_path: ${file.absolutePath}\n" +
                 "Конфликт изменений: файл '${file.name}' был изменён извне (например, вручную в редакторе) " +
                 "после последнего чтения (было ${formatFileSize(snapshot.length)}, стало ${formatFileSize(currentLen)}). " +
                 "Сначала перечитай актуальное содержимое через read_file или read_file_range, чтобы не затереть правки пользователя."
