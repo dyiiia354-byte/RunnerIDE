@@ -465,14 +465,6 @@ internal fun ToolDispatcher.collectActionItems(root: File, limit: Int = 60): Lis
     return if (items.size > limit) emptyList() else items
 }
 
-/**
- * Удаляет только отмеченные файлы. Папки не трогаем: галочки снимают
- * именно для того, чтобы часть содержимого осталась на месте.
- *
- * Всё отмеченное уходит в корзину ОДНОЙ записью: пользователь подтвердил
- * одну операцию, и откатывается она тоже одной кнопкой.
- *
-
 internal fun ToolDispatcher.previewForDownloads(category: String): String {
     return try {
         val downloads = resolveFolder("Download")

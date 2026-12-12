@@ -397,6 +397,7 @@ internal fun ToolDispatcher.findDuplicateDirsImpl(scanRoots: List<File>? = null)
 }
 
 
+/**
  * suspend + Dispatchers.IO не для красоты: объекты реально переносятся по
  * диску, а вызывается это из MainViewModel на главном потоке. Без переключения
  * интерфейс замер бы на большом списке.
