@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +61,7 @@ import com.runner.ide.ide.IdeWorkspaceManager
 import com.runner.ide.ui.MainViewModel
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.components.WebPreviewDialog
+import com.runner.ide.ui.components.normalizeLocalPreviewUrl
 import com.runner.ide.ui.components.WorkspaceFolderSheet
 import com.runner.ide.ui.components.WorkspaceModeSwitcher
 import com.runner.ide.ui.components.WorkspaceTab
@@ -92,6 +98,7 @@ fun IdeScreen(
     val activeAiCheckpoint by mainViewModel.activeAiCheckpoint.collectAsState()
 
     var showFolderSheet by remember { mutableStateOf(false) }
+    var showLocalhostDialog by remember { mutableStateOf(false) }
 
     // Синхронизация рабочей папки
     LaunchedEffect(appSettings.defaultWorkingDir) {
@@ -142,6 +149,7 @@ fun IdeScreen(
             dirtyCount = ideState.dirtyTabCount,
             onToggleExplorer = { ideViewModel.toggleExplorer() },
             onOpenWorkspaceSheet = { showFolderSheet = true },
+            onOpenLocalhostPreview = { showLocalhostDialog = true },
             onRun = { ideViewModel.runActiveFile(appSettings) },
             onSave = { ideViewModel.saveActiveFile() },
             onUndo = { ideViewModel.undoActiveTab() },
@@ -355,6 +363,7 @@ fun IdeScreen(
             onStopCommand = { ideViewModel.stopTerminalCommand() },
             onClearTerminal = { ideViewModel.clearTerminal() },
             onFixErrorInAi = { entry -> ideViewModel.prepareFixErrorInAi(entry) },
+            onOpenLocalhostPreview = { url -> ideViewModel.openLocalhostPreview(url) },
             onSearchQueryChange = { ideViewModel.updateProjectSearchQuery(it) },
             onOpenSearchResult = { result ->
                 ideViewModel.openFile(result.filePath, targetLine = result.lineNumber, closeExplorerOnMobile = true)
@@ -443,13 +452,121 @@ fun IdeScreen(
         )
     }
 
-    // Живой предпросмотр HTML/SVG
+    // Диалог открытия локального сервера (http://localhost:... / http://127.0.0.1:...)
+    if (showLocalhostDialog) {
+        IdeLocalhostPreviewDialog(
+            onOpenUrl = { rawUrl ->
+                if (ideViewModel.openLocalhostPreview(rawUrl)) {
+                    showLocalhostDialog = false
+                }
+            },
+            onDismiss = { showLocalhostDialog = false }
+        )
+    }
+
+    // Живой предпросмотр HTML/SVG и localhost-серверов с перехватом консоли
     ideState.previewSource?.let { source ->
         WebPreviewDialog(
             source = source,
+            codeSnippetProvider = {
+                ideState.activeTab?.takeIf { it.loadError == null }?.content
+            },
+            onSendErrorToAi = { prompt ->
+                ideViewModel.prepareFixWebPreviewErrorInAi(prompt)
+            },
             onDismiss = { ideViewModel.dismissPreview() }
         )
     }
+}
+
+@Composable
+private fun IdeLocalhostPreviewDialog(
+    onOpenUrl: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var input by remember { mutableStateOf("http://localhost:3000") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val quickPorts = remember { listOf("3000", "5173", "8000", "8080") }
+
+    fun submit() {
+        val normalized = normalizeLocalPreviewUrl(input)
+        if (normalized == null) {
+            errorText = "Укажите адрес вида http://localhost:3000 или http://127.0.0.1:8080"
+        } else {
+            errorText = null
+            onOpenUrl(normalized)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Live Web Preview (localhost)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Откройте локальный сервер разработки из Termux (поддерживаются http://localhost:... и http://127.0.0.1:...).",
+                    fontSize = TypeScale.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = {
+                        input = it
+                        if (errorText != null) errorText = null
+                    },
+                    singleLine = true,
+                    isError = errorText != null,
+                    label = { Text("Локальный URL или порт") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Go
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { submit() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        fontSize = TypeScale.caption,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickPorts.forEach { port ->
+                        Surface(
+                            onClick = {
+                                input = "http://localhost:$port"
+                                errorText = null
+                            },
+                            shape = RunnerShapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = ":$port",
+                                fontFamily = RobotoMono,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { submit() }) {
+                Text("Открыть", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
+    )
 }
 
 @Composable
@@ -561,6 +678,7 @@ private fun IdeTopToolbar(
     dirtyCount: Int,
     onToggleExplorer: () -> Unit,
     onOpenWorkspaceSheet: () -> Unit,
+    onOpenLocalhostPreview: () -> Unit,
     onRun: () -> Unit,
     onSave: () -> Unit,
     onUndo: () -> Unit,
@@ -608,6 +726,16 @@ private fun IdeTopToolbar(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Кнопка Live Web Preview для локальных серверов (localhost / 127.0.0.1)
+        IconButton(onClick = onOpenLocalhostPreview, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = RunnerIcons.Public,
+                contentDescription = "Live Web Preview (localhost)",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
 

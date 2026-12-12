@@ -10,6 +10,7 @@ import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
 import com.runner.ide.tools.TrashStore
 import com.runner.ide.ui.components.WebPreviewSource
+import com.runner.ide.ui.components.normalizeLocalPreviewUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -887,6 +888,43 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissPreview() {
         _uiState.update { it.copy(previewSource = null) }
+    }
+
+    /**
+     * Открывает Live Web Preview для локального сервера разработки (`http://localhost:...` или `http://127.0.0.1:...`).
+     */
+    fun openLocalhostPreview(rawUrl: String): Boolean {
+        val normalized = normalizeLocalPreviewUrl(rawUrl)
+        if (normalized == null) {
+            _uiState.update {
+                it.copy(statusMessage = "Разрешены только http://localhost:... и http://127.0.0.1:...")
+            }
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                previewSource = WebPreviewSource(
+                    title = normalized.removePrefix("http://").removePrefix("https://"),
+                    url = normalized
+                )
+            )
+        }
+        return true
+    }
+
+    /**
+     * Подставляет ошибку консоли Live Web Preview (и фрагмент кода) в поле ввода AI-панели
+     * и переводит фокус без автоматической отправки.
+     */
+    fun prepareFixWebPreviewErrorInAi(prompt: String) {
+        _uiState.update {
+            it.copy(
+                previewSource = null,
+                activeBottomPanel = IdeBottomPanel.AI_ASSISTANT,
+                aiPromptDraft = prompt,
+                aiPromptFocusRequestId = aiFocusCounter.getAndIncrement()
+            )
+        }
     }
 
     // --- Запуск файла и встроенный терминал ---

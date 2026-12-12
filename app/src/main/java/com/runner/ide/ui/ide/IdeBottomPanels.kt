@@ -61,6 +61,7 @@ import com.runner.ide.tools.FileChangeTracker
 import com.runner.ide.ui.ChatMessage
 import com.runner.ide.ui.MessageRole
 import com.runner.ide.ui.components.RunnerIcons
+import com.runner.ide.ui.components.extractLocalPreviewUrls
 import com.runner.ide.ui.components.highlightCodeSyntax
 import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.RunnerShapes
@@ -100,6 +101,7 @@ fun IdeBottomDock(
     onStopCommand: () -> Unit,
     onClearTerminal: () -> Unit,
     onFixErrorInAi: (IdeTerminalEntry) -> Unit,
+    onOpenLocalhostPreview: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onOpenSearchResult: (IdeSearchResult) -> Unit,
     onSaveTab: (String) -> Unit,
@@ -215,7 +217,8 @@ fun IdeBottomDock(
                         onRunCommand = onRunCommand,
                         onStopCommand = onStopCommand,
                         onClear = onClearTerminal,
-                        onFixErrorInAi = onFixErrorInAi
+                        onFixErrorInAi = onFixErrorInAi,
+                        onOpenLocalhostPreview = onOpenLocalhostPreview
                     )
                     IdeBottomPanel.AI_ASSISTANT -> IdeAiAssistantPanel(
                         activeTab = activeTab,
@@ -465,7 +468,8 @@ private fun IdeTerminalPanel(
     onRunCommand: (String) -> Unit,
     onStopCommand: () -> Unit,
     onClear: () -> Unit,
-    onFixErrorInAi: (IdeTerminalEntry) -> Unit
+    onFixErrorInAi: (IdeTerminalEntry) -> Unit,
+    onOpenLocalhostPreview: (String) -> Unit = {}
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -581,6 +585,42 @@ private fun IdeTerminalPanel(
                                 MaterialTheme.colorScheme.onSurface
                             }
                         )
+                    }
+                    val localUrls = remember(entry.output) { extractLocalPreviewUrls(entry.output) }
+                    if (localUrls.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            localUrls.take(3).forEach { localUrl ->
+                                Surface(
+                                    onClick = { onOpenLocalhostPreview(localUrl) },
+                                    shape = RunnerShapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = RunnerIcons.Public,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "Превью ${localUrl.removePrefix("http://").removePrefix("https://")}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (entry.isError && !entry.isStreaming) {
                         Spacer(modifier = Modifier.height(4.dp))

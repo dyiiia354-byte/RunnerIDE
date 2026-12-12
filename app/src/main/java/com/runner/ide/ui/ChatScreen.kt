@@ -736,6 +736,10 @@ fun ChatScreen(
     previewSource?.let { source ->
         WebPreviewDialog(
             source = source,
+            onSendErrorToAi = { prompt ->
+                previewSource = null
+                inputState.setText(prompt)
+            },
             onDismiss = { previewSource = null }
         )
     }
