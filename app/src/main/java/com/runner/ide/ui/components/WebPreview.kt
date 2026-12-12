@@ -19,7 +19,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.content.Intent
 import android.webkit.WebViewClient
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
@@ -639,6 +643,25 @@ fun WebPreviewDialog(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reloadToken by remember { mutableStateOf(0) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Автоперезагрузка превью при каждом изменении файла на диске
+    LaunchedEffect(activeSource.filePath) {
+        val path = activeSource.filePath ?: return@LaunchedEffect
+        val file = File(path)
+        var lastStamp = if (file.isFile) file.lastModified() to file.length() else 0L to 0L
+        while (true) {
+            delay(1200L)
+            if (file.isFile) {
+                val stamp = file.lastModified() to file.length()
+                if (stamp != lastStamp) {
+                    lastStamp = stamp
+                    reloadToken++
+                }
+            }
+        }
+    }
     var showUrlBar by remember(source) { mutableStateOf(source.url != null) }
     var urlInput by remember(source) { mutableStateOf(source.url ?: "http://localhost:3000") }
     var urlInputError by remember(source) { mutableStateOf<String?>(null) }
@@ -730,8 +753,8 @@ fun WebPreviewDialog(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             shape = RunnerShapes.large,
             modifier = Modifier
-                .fillMaxWidth(0.96f)
-                .fillMaxHeight(0.90f)
+                .fillMaxWidth(if (isFullscreen) 1f else 0.96f)
+                .fillMaxHeight(if (isFullscreen) 1f else 0.90f)
         ) {
             Column {
                 // Шапка превью
@@ -781,6 +804,57 @@ fun WebPreviewDialog(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { isFullscreen = !isFullscreen },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.OpenInNew,
+                            contentDescription = if (isFullscreen) "Обычный размер" else "На весь экран",
+                            tint = if (isFullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                val path = activeSource.filePath
+                                val shareIntent = if (!path.isNullOrBlank() && File(path).isFile) {
+                                    val file = File(path)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        file
+                                    )
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = when (file.extension.lowercase()) {
+                                            "html", "htm" -> "text/html"
+                                            "svg" -> "image/svg+xml"
+                                            "png" -> "image/png"
+                                            "jpg", "jpeg" -> "image/jpeg"
+                                            else -> "*/*"
+                                        }
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                } else {
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, activeSource.html ?: activeSource.url ?: activeSource.title)
+                                    }
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Поделиться артефактом"))
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.ContentCopy,
+                            contentDescription = "Поделиться / Сохранить",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(17.dp)
                         )
                     }

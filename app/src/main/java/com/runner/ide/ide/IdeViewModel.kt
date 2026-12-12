@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.runner.ide.data.AppSettings
+import com.runner.ide.data.GitHubAuthManager
 import com.runner.ide.tools.ShellLog
 import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
@@ -41,6 +42,7 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var quickOpenJob: Job? = null
     private var gitJob: Job? = null
+    private var githubAuthJob: Job? = null
     private var commandJob: Job? = null
     private var deleteMeasureJob: Job? = null
 
@@ -163,12 +165,23 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             openedGit = next == IdeBottomPanel.GIT
             state.copy(activeBottomPanel = next)
         }
-        if (openedGit) refreshGitStatus()
+        if (openedGit) {
+            refreshGitHubProfile()
+            refreshGitStatus()
+        }
+        if (_uiState.value.activeBottomPanel == IdeBottomPanel.ARTIFACTS) {
+            refreshArtifacts()
+        }
     }
 
     fun openBottomPanel(panel: IdeBottomPanel) {
         _uiState.update { it.copy(activeBottomPanel = panel) }
-        if (panel == IdeBottomPanel.GIT) refreshGitStatus()
+        if (panel == IdeBottomPanel.GIT) {
+            refreshGitHubProfile()
+            refreshGitStatus()
+        } else if (panel == IdeBottomPanel.ARTIFACTS) {
+            refreshArtifacts()
+        }
     }
 
     fun setTerminalMode(mode: IdeTerminalMode) {
@@ -1052,6 +1065,7 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
 
         // Останавливаем предыдущую запущенную команду перед стартом новой
         stopTerminalCommand()
+        githubAuthJob?.cancel()
         commandJob?.cancel()
         stopRequested.set(false)
 
@@ -1392,10 +1406,16 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptyList()
             }
+            val commits = if (status.isGitRepo && status.errorMessage == null) {
+                IdeGitManager.fetchLog(getApplication(), rootPath, 20).getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
             _uiState.update { state ->
                 state.copy(
                     gitStatus = status,
                     gitBranches = branches,
+                    gitCommits = commits,
                     gitBranch = status.branch ?: state.gitBranch,
                     isGitBusy = false
                 )
@@ -1518,6 +1538,272 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    // --- GitHub Device Flow OAuth + полный Git-цикл (Этап 2.3) ---
+
+    fun refreshGitHubProfile() {
+        val profile = GitHubAuthManager.getSavedProfile(getApplication())
+        _uiState.update { it.copy(githubProfile = profile) }
+    }
+
+    fun startGitHubDeviceLogin(customClientId: String? = null) {
+        val app = getApplication<Application>()
+        val clientId = customClientId?.trim()?.takeIf { it.isNotBlank() }
+            ?.also { GitHubAuthManager.setClientId(app, it) }
+            ?: GitHubAuthManager.getClientId(app)
+        githubAuthJob?.cancel()
+        githubAuthJob = viewModelScope.launch {
+            _uiState.update { it.copy(isGitHubAuthBusy = true, statusMessage = "Запрашиваю код устройства GitHub…") }
+            val sessionRes = GitHubAuthManager.requestDeviceCode(clientId)
+            val session = sessionRes.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isGitHubAuthBusy = false,
+                        statusMessage = err.message ?: "Не удалось начать GitHub Device Flow"
+                    )
+                }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    githubDeviceSession = session,
+                    statusMessage = "Введите код ${session.userCode} на ${session.verificationUri}"
+                )
+            }
+            val tokenRes = GitHubAuthManager.pollForAccessToken(
+                session = session,
+                clientId = clientId,
+                shouldCancel = { githubAuthJob?.isActive != true }
+            )
+            val token = tokenRes.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        githubDeviceSession = null,
+                        isGitHubAuthBusy = false,
+                        statusMessage = err.message ?: "Авторизация GitHub не завершена"
+                    )
+                }
+                return@launch
+            }
+            GitHubAuthManager.saveAccessToken(app, token)
+            val profile = GitHubAuthManager.fetchUserProfile(token).getOrNull()
+            if (profile != null) {
+                GitHubAuthManager.saveProfile(app, profile)
+                val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+                IdeGitManager.configureUserIdentity(
+                    context = app,
+                    repoRoot = rootPath,
+                    name = profile.effectiveGitName,
+                    email = profile.effectiveGitEmail,
+                    global = true
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    githubProfile = profile,
+                    githubDeviceSession = null,
+                    isGitHubAuthBusy = false,
+                    statusMessage = if (profile != null) {
+                        "GitHub подключён: @${profile.login}"
+                    } else {
+                        "Токен GitHub сохранён"
+                    }
+                )
+            }
+        }
+    }
+
+    fun cancelGitHubDeviceLogin() {
+        githubAuthJob?.cancel()
+        githubAuthJob = null
+        _uiState.update { it.copy(githubDeviceSession = null, isGitHubAuthBusy = false) }
+    }
+
+    fun signOutGitHub() {
+        githubAuthJob?.cancel()
+        GitHubAuthManager.signOut(getApplication())
+        _uiState.update {
+            it.copy(
+                githubProfile = null,
+                githubDeviceSession = null,
+                isGitHubAuthBusy = false,
+                statusMessage = "Аккаунт GitHub отключён"
+            )
+        }
+    }
+
+    fun applyGitHubIdentityToGit() {
+        val profile = _uiState.value.githubProfile ?: return
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true) }
+            val res = IdeGitManager.configureUserIdentity(
+                context = getApplication(),
+                repoRoot = rootPath,
+                name = profile.effectiveGitName,
+                email = profile.effectiveGitEmail,
+                global = true
+            )
+            _uiState.update {
+                it.copy(
+                    isGitBusy = false,
+                    statusMessage = if (res.success) {
+                        "git config обновлён: ${profile.effectiveGitName} <${profile.effectiveGitEmail}>"
+                    } else {
+                        res.errorMessage ?: "Не удалось обновить git config"
+                    }
+                )
+            }
+        }
+    }
+
+    fun gitPull() {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true, statusMessage = "Выполняю git pull…") }
+            val res = IdeGitManager.pull(getApplication(), rootPath)
+            if (res.success) {
+                _uiState.update { it.copy(statusMessage = "git pull выполнен") }
+                reloadCleanTabsFromDisk()
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git pull")
+                }
+            }
+        }
+    }
+
+    fun gitPush() {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        val branch = _uiState.value.gitStatus.branch
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true, statusMessage = "Выполняю git push…") }
+            val res = IdeGitManager.push(getApplication(), rootPath, branch)
+            if (res.success) {
+                _uiState.update { it.copy(statusMessage = "Изменения отправлены (git push)") }
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git push")
+                }
+            }
+        }
+    }
+
+    fun gitClone(remoteUrl: String, folderName: String) {
+        val baseDir = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        val cleanName = folderName.trim().ifBlank {
+            remoteUrl.trim().substringAfterLast('/').removeSuffix(".git").ifBlank { "cloned-repo" }
+        }
+        val targetPath = File(baseDir, cleanName).absolutePath
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true, statusMessage = "Клонирую $cleanName…") }
+            val res = IdeGitManager.cloneRepository(getApplication(), remoteUrl.trim(), targetPath)
+            if (res.success) {
+                _uiState.update { it.copy(isGitBusy = false, statusMessage = "Клонировано в $cleanName") }
+                syncWorkspace(targetPath)
+                refreshGitStatus()
+            } else {
+                _uiState.update {
+                    it.copy(isGitBusy = false, statusMessage = res.errorMessage ?: "Ошибка git clone")
+                }
+            }
+        }
+    }
+
+    fun createGitHubPullRequest(title: String, body: String, baseBranch: String) {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        val headBranch = _uiState.value.gitStatus.branch.orEmpty()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGitBusy = true, statusMessage = "Создаю Pull Request…") }
+            val res = IdeGitManager.createPullRequest(
+                context = getApplication(),
+                repoRoot = rootPath,
+                title = title,
+                body = body,
+                head = headBranch,
+                base = baseBranch.ifBlank { "main" }
+            )
+            res.fold(
+                onSuccess = { pr ->
+                    _uiState.update {
+                        it.copy(
+                            isGitBusy = false,
+                            statusMessage = "PR #${pr.number} создан: ${pr.htmlUrl}"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isGitBusy = false,
+                            statusMessage = err.message ?: "Не удалось создать Pull Request"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    // --- Шторка «Артефакты» (Этап 2.4) ---
+
+    fun refreshArtifacts() {
+        val rootPath = _uiState.value.workspaceRoot.ifBlank { resolveRootPath("") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val root = File(rootPath)
+            if (!root.isDirectory) return@launch
+            val items = ArrayList<IdeArtifactItem>()
+            val skippedDirs = setOf(".git", "node_modules", "build", ".gradle", ".runner-trash")
+            root.walkTopDown()
+                .maxDepth(5)
+                .onEnter { dir -> dir.name !in skippedDirs }
+                .filter { it.isFile }
+                .forEach { file ->
+                    val type = when (file.extension.lowercase()) {
+                        "html", "htm" -> IdeArtifactType.HTML
+                        "svg" -> IdeArtifactType.SVG
+                        "png", "jpg", "jpeg", "webp" -> IdeArtifactType.IMAGE
+                        else -> null
+                    } ?: return@forEach
+                    val rel = file.absolutePath.removePrefix(root.absolutePath).trimStart('/')
+                    items.add(
+                        IdeArtifactItem(
+                            path = file.absolutePath,
+                            name = file.name,
+                            relativePath = rel.ifBlank { file.name },
+                            type = type,
+                            lastModified = file.lastModified(),
+                            sizeBytes = file.length()
+                        )
+                    )
+                }
+            val sorted = items.sortedByDescending { it.lastModified }.take(60)
+            _uiState.update { it.copy(artifacts = sorted) }
+        }
+    }
+
+    fun openArtifactPreview(item: IdeArtifactItem) {
+        val source = when (item.type) {
+            IdeArtifactType.HTML, IdeArtifactType.SVG -> WebPreviewSource(
+                title = item.name,
+                filePath = item.path
+            )
+            IdeArtifactType.IMAGE -> {
+                val safeUri = "file://${item.path}"
+                val html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1.0'>" +
+                    "<style>html,body{margin:0;height:100%;background:#0A0A0C;display:flex;align-items:center;justify-content:center;}" +
+                    "img{max-width:96vw;max-height:96vh;object-fit:contain;border-radius:8px;}</style></head>" +
+                    "<body><img src='$safeUri' alt='${item.name}'/></body></html>"
+                WebPreviewSource(
+                    title = item.name,
+                    html = html,
+                    filePath = item.path
+                )
+            }
+        }
+        _uiState.update { it.copy(previewSource = source) }
     }
 
     override fun onCleared() {

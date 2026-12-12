@@ -242,7 +242,18 @@ fun MarkdownView(
                     val exitAlpha = { cursorExitAlpha.value }
                     when (element) {
                         is MarkdownElement.Header -> HeaderElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)
-                        is MarkdownElement.CodeBlock -> CodeBlockElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)
+                        is MarkdownElement.CodeBlock -> {
+                            val lang = element.language.trim().lowercase()
+                            val richChart = if (!elementStreaming && (lang == "chart" || lang == "json-chart" || lang == "chart-json")) {
+                                parseRichChartSpec(element.code)
+                            } else null
+                            val isInlineSvg = !elementStreaming && lang == "svg" && element.code.trimStart().startsWith("<svg", ignoreCase = true)
+                            when {
+                                richChart != null -> RichChartBlockCard(spec = richChart, rawJson = element.code)
+                                isInlineSvg -> InlineSvgBlockCard(svgMarkup = element.code)
+                                else -> CodeBlockElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)
+                            }
+                        }
                         is MarkdownElement.MathBlock -> MathBlockElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)
                         is MarkdownElement.ListBlock -> ListBlockElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)
                         is MarkdownElement.BulletItem -> BulletElement(element, isStreaming = elementStreaming, exitAlpha = exitAlpha)

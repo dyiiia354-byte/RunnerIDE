@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.runner.ide.ui.commands.SlashCommand
 
 /**
- * Палитра команд над полем ввода.
+ * Палитра команд и скиллов SKILL.md над полем ввода.
  *
  * Показывается, пока пользователь набирает первое слово после слэша.
  * Во время работы агента недоступные команды остаются в списке, но гаснут:
@@ -65,7 +65,7 @@ fun SlashCommandPalette(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "КОМАНДЫ",
+                    text = if (commands.any { it.isSkill }) "КОМАНДЫ И СКИЛЛЫ" else "КОМАНДЫ",
                     color = MaterialTheme.colorScheme.outline,
                     fontSize = TypeScale.micro,
                     fontWeight = FontWeight.SemiBold,
@@ -87,7 +87,7 @@ fun SlashCommandPalette(
                     .heightIn(max = 280.dp),
                 contentPadding = PaddingValues(bottom = 6.dp)
             ) {
-                items(commands, key = { it.name }) { command ->
+                items(commands, key = { "${it.group.name}:${it.name}" }) { command ->
                     val enabled = !isRunning || command.availableWhileRunning
                     CommandPaletteRow(
                         command = command,
@@ -106,6 +106,17 @@ private fun CommandPaletteRow(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val badgeBg = if (command.isSkill) {
+        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+    }
+    val badgeTint = if (command.isSkill) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -118,16 +129,25 @@ private fun CommandPaletteRow(
             modifier = Modifier
                 .size(26.dp)
                 .clip(RunnerShapes.small)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)),
+                .background(badgeBg),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "/",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = TypeScale.label,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
-            )
+            if (command.isSkill) {
+                Icon(
+                    imageVector = RunnerIcons.Lightbulb,
+                    contentDescription = null,
+                    tint = badgeTint,
+                    modifier = Modifier.size(15.dp)
+                )
+            } else {
+                Text(
+                    text = "/",
+                    color = badgeTint,
+                    fontSize = TypeScale.label,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -137,7 +157,7 @@ private fun CommandPaletteRow(
                 Text(
                     text = command.invocation,
                     color = if (enabled) {
-                        MaterialTheme.colorScheme.primary
+                        badgeTint
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -145,6 +165,21 @@ private fun CommandPaletteRow(
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
                 )
+                if (command.isSkill) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "SKILL",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 if (!command.argsHint.isNullOrBlank()) {
                     Text(
                         text = " ${command.argsHint}",

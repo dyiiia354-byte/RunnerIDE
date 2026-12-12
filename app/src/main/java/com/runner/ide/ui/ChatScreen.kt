@@ -246,6 +246,10 @@ fun ChatScreen(
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     val currentSessionTitle by viewModel.currentSessionTitle.collectAsState()
     val customCommands by viewModel.customCommands.collectAsState()
+    val skills by viewModel.skills.collectAsState()
+    val pendingAskUser by viewModel.pendingAskUser.collectAsState()
+    val interruptedRun by viewModel.interruptedRun.collectAsState()
+    val pendingSharedDraft by viewModel.pendingSharedDraft.collectAsState()
     val isListening by viewModel.isListening.collectAsState()
     val rmsLevel by viewModel.rmsLevel.collectAsState()
     val isSpeaking by viewModel.isSpeaking.collectAsState()
@@ -258,15 +262,24 @@ fun ChatScreen(
     var undoCandidate by remember { mutableStateOf<TrashStore.TrashEntry?>(null) }
 
     val inputState = rememberChatInputState()
-    val allCommands = remember(customCommands) {
-        // Своя команда не должна перекрывать встроенную, даже если в базе
-        // когда-то окажется старая запись с занятым именем.
+    val allCommands = remember(customCommands, skills) {
+        // Своя команда и скилл не должны перекрывать встроенную команду.
         val reserved = SlashCommands.all
             .flatMap { listOf(it.name) + it.aliases }
             .toSet()
-        SlashCommands.all + customCommands
+        val customSlash = customCommands
             .filter { it.name.lowercase() !in reserved }
             .map { it.toSlashCommand() }
+        val occupied = reserved + customSlash.map { it.name.lowercase() }
+        val skillSlash = SlashCommands.fromSkills(skills, occupied)
+        SlashCommands.all + customSlash + skillSlash
+    }
+    LaunchedEffect(pendingSharedDraft) {
+        val draft = viewModel.consumeSharedDraft()
+        if (!draft.isNullOrBlank()) {
+            val existing = inputState.text.trim()
+            inputState.setText(if (existing.isEmpty()) draft else "$existing\n\n$draft")
+        }
     }
     var showModelPicker by remember { mutableStateOf(false) }
     var showFolderSheet by remember { mutableStateOf(false) }
@@ -1222,6 +1235,34 @@ fun ChatScreen(
                 autoApprove = appSettings.autoApproveInWorkingDir,
                 onOpenFolderSheet = { showFolderSheet = true }
             )
+
+            interruptedRun?.takeIf { !isRunning }?.let { run ->
+                InterruptedTaskBanner(
+                    run = run,
+                    onResume = { viewModel.resumeInterruptedRun() },
+                    onDismiss = { viewModel.dismissInterruptedRun() }
+                )
+            }
+
+            pendingAskUser?.let { askReq ->
+                AskUserCard(
+                    request = askReq,
+                    isListening = isListening,
+                    onVoiceClick = {
+                        if (isListening) viewModel.stopVoiceInput()
+                        else viewModel.startVoiceInput(
+                            onFinalResult = { recognized ->
+                                if (recognized.isNotBlank()) {
+                                    viewModel.resolveAskUser(recognized, skipped = false)
+                                }
+                            }
+                        )
+                    },
+                    onAnswer = { ans, skipped ->
+                        viewModel.resolveAskUser(ans, skipped)
+                    }
+                )
+            }
 
             var lastPendingConfirmation by remember { mutableStateOf(pendingConfirmation) }
             if (pendingConfirmation != null) {

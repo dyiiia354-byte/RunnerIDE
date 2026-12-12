@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.runner.ide.MainActivity
 import com.runner.ide.R
 import com.runner.ide.data.SettingsStore
+import com.runner.ide.service.NotificationActionReceiver
 
 object TaskNotificationManager {
 
@@ -23,6 +24,8 @@ object TaskNotificationManager {
     private const val NOTIFICATION_ID_COMPLETED = 3001
     private const val NOTIFICATION_ID_CONFIRMATION = 3002
     private const val NOTIFICATION_ID_FAILED = 3003
+    private const val REQ_CODE_APPROVE = 3101
+    private const val REQ_CODE_DECLINE = 3102
 
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -32,6 +35,7 @@ object TaskNotificationManager {
             val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
                 description = descriptionText
                 enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
@@ -173,10 +177,15 @@ object TaskNotificationManager {
         notificationManager.notify(NOTIFICATION_ID_FAILED, notification)
     }
 
+    /**
+     * Показывает уведомление с запросом подтверждения опасного действия и интерактивными
+     * кнопками «Разрешить» / «Отклонить» прямо в шторке и на экране блокировки.
+     */
     fun notifyConfirmationRequired(
         context: Context,
         sessionId: String? = null,
-        actionTitle: String
+        actionTitle: String,
+        requestId: String? = null
     ) {
         if (!canPostNotifications(context)) return
         createNotificationChannel(context)
@@ -194,24 +203,70 @@ object TaskNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val approveIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_APPROVE_CONFIRMATION
+            if (requestId != null) {
+                putExtra(NotificationActionReceiver.EXTRA_REQUEST_ID, requestId)
+            }
+        }
+        val pendingApprove = PendingIntent.getBroadcast(
+            context,
+            REQ_CODE_APPROVE,
+            approveIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val declineIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_DECLINE_CONFIRMATION
+            if (requestId != null) {
+                putExtra(NotificationActionReceiver.EXTRA_REQUEST_ID, requestId)
+            }
+        }
+        val pendingDecline = PendingIntent.getBroadcast(
+            context,
+            REQ_CODE_DECLINE,
+            declineIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val privateMode = hidePreviews(context)
+        val contentText = if (privateMode) {
+            "Агент ждёт подтверждения операции"
+        } else {
+            actionTitle.ifBlank { "Агент ждёт подтверждения операции" }
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_runner)
             .setContentTitle("Требуется подтверждение")
-            .setContentText(
-                if (privateMode) {
-                    "Агент ждёт подтверждения операции"
-                } else {
-                    actionTitle.ifBlank { "Агент ждёт подтверждения операции" }
-                }
-            )
+            .setContentText(contentText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(
+                if (privateMode) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(
+                android.R.drawable.ic_input_add,
+                "Разрешить",
+                pendingApprove
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Отклонить",
+                pendingDecline
+            )
             .build()
 
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID_CONFIRMATION, notification)
+    }
+
+    fun cancelConfirmationNotification(context: Context) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(NOTIFICATION_ID_CONFIRMATION)
     }
 
     fun cancelAll(context: Context) {

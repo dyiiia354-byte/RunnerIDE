@@ -358,6 +358,40 @@ object TermuxBridge {
         }
     }
 
+    /** Базовый скрипт установки git, python и nodejs в Termux + включение allow-external-apps. */
+    const val BOOTSTRAP_SCRIPT: String =
+        "mkdir -p ~/.termux && grep -q '^allow-external-apps=true' ~/.termux/termux.properties 2>/dev/null || " +
+            "echo 'allow-external-apps=true' >> ~/.termux/termux.properties && " +
+            "pkg update -y && pkg install -y git python nodejs"
+
+    data class SetupChecklist(
+        val installed: Boolean,
+        val version: String?,
+        val versionSupported: Boolean,
+        val hasRunCommandPermission: Boolean
+    ) {
+        val isReady: Boolean
+            get() = installed && versionSupported && hasRunCommandPermission
+    }
+
+    fun getSetupChecklist(context: Context): SetupChecklist {
+        val installed = isInstalled(context)
+        val version = if (installed) versionName(context) else null
+        val supported = installed && supportsResultCallback(version)
+        val granted = installed && hasRunCommandPermission(context)
+        return SetupChecklist(
+            installed = installed,
+            version = version,
+            versionSupported = supported,
+            hasRunCommandPermission = granted
+        )
+    }
+
+    fun buildLaunchIntent(context: Context): Intent? =
+        context.packageManager.getLaunchIntentForPackage(TERMUX_PACKAGE)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
     private fun compactCommand(command: String): String {
         val flat = command.replace(Regex("\\s+"), " ").trim()
         return if (flat.length <= 60) flat else flat.take(59).trimEnd() + "…"

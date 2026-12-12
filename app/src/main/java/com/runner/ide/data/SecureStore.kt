@@ -1,5 +1,6 @@
 package com.runner.ide.data
 
+import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,7 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Шифрование секретов (API-ключей) через Android Keystore, AES-256-GCM.
+ * Шифрование секретов (API-ключей, OAuth-токенов) через Android Keystore, AES-256-GCM.
  *
  * Сам ключ шифрования генерируется в системном Keystore и никогда не покидает
  * устройство — в SharedPreferences уходит только base64 от IV и шифротекста.
@@ -24,6 +25,8 @@ object SecureStore {
     private const val KEY_ALIAS = "runner_secrets_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val TAG_BITS = 128
+    private const val PREFS_NAME = "runner_secure"
+    private const val ENC_PREFIX = "enc_v1:"
 
     private val keyLock = Any()
 
@@ -142,5 +145,34 @@ object SecureStore {
         }
     } catch (_: Exception) {
         null
+    }
+
+    /**
+     * Сохраняет строковый секрет (например, GitHub OAuth-токен или MCP bearer-токен)
+     * в приватных SharedPreferences с шифрованием AES-256-GCM.
+     */
+    fun putSecret(context: Context, key: String, value: String?): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (value.isNullOrBlank()) {
+            prefs.edit().remove(key).apply()
+            return true
+        }
+        val encrypted = encrypt(value) ?: return false
+        prefs.edit().putString(key, ENC_PREFIX + encrypted).apply()
+        return true
+    }
+
+    /** Читает и расшифровывает секрет, сохранённый через [putSecret]. */
+    fun getSecret(context: Context, key: String): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(key, null) ?: return null
+        if (!raw.startsWith(ENC_PREFIX)) return null
+        return decrypt(raw.removePrefix(ENC_PREFIX))
+    }
+
+    /** Удаляет сохранённый секрет. */
+    fun removeSecret(context: Context, key: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(key).apply()
     }
 }

@@ -81,13 +81,15 @@ private enum class OnboardingStep(val index: Int) {
     WELCOME(0),
     PROVIDER(1),
     KEY(2),
-    MODEL(3);
+    MODEL(3),
+    ENVIRONMENT(4);
 
     fun previous(): OnboardingStep = when (this) {
         WELCOME -> WELCOME
         PROVIDER -> WELCOME
         KEY -> PROVIDER
         MODEL -> KEY
+        ENVIRONMENT -> MODEL
     }
 }
 
@@ -330,7 +332,7 @@ fun OnboardingWizard(
                                 isTestingModel = false
                                 if (ok) {
                                     viewModel.selectModel(id, model)
-                                    onDone()
+                                    step = OnboardingStep.ENVIRONMENT
                                 } else {
                                     modelError = message
                                 }
@@ -338,6 +340,28 @@ fun OnboardingWizard(
                         }
                     }
                 )
+
+                OnboardingStep.ENVIRONMENT -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Среда выполнения (Termux)",
+                        fontSize = TypeScale.headline,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TermuxSetupWizardSection(viewModel = viewModel)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = onDone,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Готово, перейти к работе")
+                    }
+                }
             }
             }
         }

@@ -1,6 +1,8 @@
 package com.runner.ide.ide
 
 import com.runner.ide.data.FileChange
+import com.runner.ide.data.GitHubAccountProfile
+import com.runner.ide.data.GitHubDeviceCodeSession
 import com.runner.ide.ui.components.WebPreviewSource
 
 /**
@@ -191,13 +193,40 @@ data class IdeGitStatus(
     val unstagedEntries: List<IdeGitFileEntry> get() = entries.filter { it.hasUnstaged || it.isUntracked }
 }
 
+/** Запись коммита из `git log`. */
+data class IdeGitCommitEntry(
+    val hash: String,
+    val shortHash: String,
+    val author: String,
+    val relativeDate: String,
+    val subject: String
+)
+
+/** Тип визуального артефакта в шторке «Артефакты». */
+enum class IdeArtifactType(val label: String) {
+    HTML("HTML"),
+    SVG("SVG"),
+    IMAGE("Изображение")
+}
+
+/** Созданный агентом или пользователем артефакт (HTML / SVG / изображение). */
+data class IdeArtifactItem(
+    val path: String,
+    val name: String,
+    val relativePath: String,
+    val type: IdeArtifactType,
+    val lastModified: Long,
+    val sizeBytes: Long
+)
+
 enum class IdeBottomPanel(val title: String) {
     NONE("Скрыто"),
     TERMINAL("Терминал"),
     AI_ASSISTANT("AI Ассистент"),
     SEARCH("Поиск"),
     DIFF("Diff"),
-    GIT("Git")
+    GIT("Git"),
+    ARTIFACTS("Артефакты")
 }
 
 /**
@@ -246,7 +275,12 @@ data class IdeUiState(
     val gitDiffText: String = "",
     val gitDiffTitle: String = "",
     val isGitBusy: Boolean = false,
-    val gitCommitMessage: String = ""
+    val gitCommitMessage: String = "",
+    val gitCommits: List<IdeGitCommitEntry> = emptyList(),
+    val githubProfile: GitHubAccountProfile? = null,
+    val githubDeviceSession: GitHubDeviceCodeSession? = null,
+    val isGitHubAuthBusy: Boolean = false,
+    val artifacts: List<IdeArtifactItem> = emptyList()
 ) {
     val activeTab: IdeTab?
         get() = openTabs.firstOrNull { it.path == activeTabPath }

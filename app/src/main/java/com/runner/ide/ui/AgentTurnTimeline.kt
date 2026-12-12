@@ -29,7 +29,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import com.runner.ide.data.db.ActiveAgentRunEntity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1571,6 +1576,174 @@ private fun DevTimelineStepRow(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * Компактная интерактивная карточка вопроса агента (`ask_user`):
+ * пронумерованные кнопки вариантов, поле для своего ответа (текст/голос) и кнопка «Пропустить».
+ */
+@Composable
+fun AskUserCard(
+    request: AskUserRequest,
+    isListening: Boolean = false,
+    onVoiceClick: (() -> Unit)? = null,
+    onAnswer: (answer: String?, skipped: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var customText by remember(request.id) { mutableStateOf("") }
+
+    Surface(
+        shape = RunnerShapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = RunnerIcons.Lightbulb,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Вопрос агента",
+                    fontSize = TypeScale.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (request.allowSkip) {
+                    TextButton(onClick = { onAnswer(null, true) }) {
+                        Text("Пропустить", fontSize = TypeScale.caption)
+                    }
+                }
+            }
+
+            Text(
+                text = request.question,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            if (request.options.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    request.options.forEachIndexed { idx, option ->
+                        OutlinedButton(
+                            onClick = { onAnswer(option, false) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "${idx + 1}. $option",
+                                modifier = Modifier.fillMaxWidth(),
+                                fontSize = TypeScale.label
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (request.allowCustom) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customText,
+                        onValueChange = { customText = it },
+                        placeholder = { Text("Свой ответ…", fontSize = TypeScale.caption) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onVoiceClick != null) {
+                        IconButton(onClick = onVoiceClick) {
+                            Icon(
+                                imageVector = RunnerIcons.Mic,
+                                contentDescription = "Голосовой ввод",
+                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Button(
+                        enabled = customText.isNotBlank(),
+                        onClick = { onAnswer(customText.trim(), false) }
+                    ) {
+                        Text("ОК")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Баннер восстановления прерванной задачи после убийства процесса Android.
+ */
+@Composable
+fun InterruptedTaskBanner(
+    run: ActiveAgentRunEntity,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RunnerShapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = RunnerIcons.RestartAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Прерванная задача (шаг ${run.stepIndex})",
+                    fontSize = TypeScale.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                if (run.userPrompt.isNotBlank()) {
+                    Text(
+                        text = run.userPrompt.take(90),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                }
+            }
+            TextButton(onClick = onResume) {
+                Text("Продолжить", fontSize = TypeScale.caption)
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
+                Icon(
+                    imageVector = RunnerIcons.Close,
+                    contentDescription = "Скрыть",
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
     }

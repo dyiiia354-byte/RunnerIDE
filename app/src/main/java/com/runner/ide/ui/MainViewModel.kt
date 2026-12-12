@@ -46,7 +46,17 @@ import com.runner.ide.data.SettingsStore
 import com.runner.ide.data.ThemeConfig
 import com.runner.ide.data.ThemeStore
 import com.runner.ide.data.ToolCall
+import com.runner.ide.data.MemoryStore
+import com.runner.ide.data.MemoryTopic
+import com.runner.ide.data.SkillEntry
+import com.runner.ide.data.SkillScope
+import com.runner.ide.data.SkillsStore
 import com.runner.ide.data.WebSource
+import com.runner.ide.data.db.ActiveAgentRunEntity
+import com.runner.ide.data.db.ChatDatabase
+import com.runner.ide.service.NotificationActionReceiver
+import com.runner.ide.tools.McpClient
+import com.runner.ide.tools.McpServerConfig
 import com.runner.ide.data.db.ChatDatabase
 import com.runner.ide.data.db.CustomCommandEntity
 import com.runner.ide.data.db.MessageEntity
@@ -145,6 +155,16 @@ data class ConfirmationRequest(
      */
     val canRemember: Boolean = true,
     val onDecision: (ConfirmationDecision) -> Unit
+)
+
+/** Интерактивный вопрос агента пользователю (инструмент `ask_user`). */
+data class AskUserRequest(
+    val id: String = UUID.randomUUID().toString(),
+    val question: String,
+    val options: List<String> = emptyList(),
+    val allowCustom: Boolean = true,
+    val allowSkip: Boolean = true,
+    val onAnswer: (answer: String?, skipped: Boolean) -> Unit
 )
 
 data class ConnectionTestState(
@@ -1179,6 +1199,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingConfirmation = MutableStateFlow<ConfirmationRequest?>(null)
     val pendingConfirmation: StateFlow<ConfirmationRequest?> = _pendingConfirmation.asStateFlow()
 
+    private val _pendingAskUser = MutableStateFlow<AskUserRequest?>(null)
+    val pendingAskUser: StateFlow<AskUserRequest?> = _pendingAskUser.asStateFlow()
+
+    private val _interruptedRun = MutableStateFlow<ActiveAgentRunEntity?>(null)
+    val interruptedRun: StateFlow<ActiveAgentRunEntity?> = _interruptedRun.asStateFlow()
+
+    private val _skills = MutableStateFlow<List<SkillEntry>>(emptyList())
+    val skills: StateFlow<List<SkillEntry>> = _skills.asStateFlow()
+
+    private val _memoryTopics = MutableStateFlow<List<MemoryTopic>>(emptyList())
+    val memoryTopics: StateFlow<List<MemoryTopic>> = _memoryTopics.asStateFlow()
+
+    private val _mcpServers = MutableStateFlow<List<McpServerConfig>>(emptyList())
+    val mcpServers: StateFlow<List<McpServerConfig>> = _mcpServers.asStateFlow()
+
+    private val _mcpToolsCount = MutableStateFlow(0)
+    val mcpToolsCount: StateFlow<Int> = _mcpToolsCount.asStateFlow()
+
+    private val _pendingSharedDraft = MutableStateFlow<String?>(null)
+    val pendingSharedDraft: StateFlow<String?> = _pendingSharedDraft.asStateFlow()
+
+
     /** План шагов, ожидающий решения пользователя (null - нет ожидания). */
     private val _pendingPlan = MutableStateFlow<PlanProposal?>(null)
     val pendingPlan: StateFlow<PlanProposal?> = _pendingPlan.asStateFlow()
@@ -1705,6 +1747,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Обработчик регистрируется под своим идентификатором: у плавающего
         // ассистента своя ViewModel, и общая переменная перезаписывалась ею.
         AgentExecutionService.registerStopHandler(taskOwnerId) { stopGeneration() }
+        NotificationActionReceiver.registerConfirmationHandler(taskOwnerId) { reqId, approved ->
+            val current = _pendingConfirmation.value ?: return@registerConfirmationHandler
+            if (reqId.isNullOrBlank() || current.id == reqId) {
+                resolveConfirmation(confirmed = approved)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _skills.value = SkillsStore.loadAll(getApplication(), _settings.value.defaultWorkingDir.ifBlank { null })
+            _memoryTopics.value = MemoryStore.listTopics(getApplication())
+            _mcpServers.value = McpClient.loadServers(getApplication())
+            if (_mcpServers.value.any { it.enabled }) {
+                runCatching { McpClient.refreshAllEnabledServers(getApplication()) }
+                _mcpToolsCount.value = McpClient.getCachedTools().size
+            }
+            val interrupted = runCatching {
+                ChatDatabase.get(getApplication()).chatDao().getLatestActiveAgentRun()
+            }.getOrNull()
+            if (interrupted != null) {
+                _interruptedRun.value = interrupted
+            }
+        }
         viewModelScope.launch {
             _currentStatus.collect { status ->
                 if (_isRunning.value && !status.isNullOrBlank()) {
@@ -2115,6 +2178,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _isRunning.value = false
                 _currentStatus.value = null
+                _pendingAskUser.value = null
+                withContext(Dispatchers.IO) {
+                    runCatching { ChatDatabase.get(getApplication()).chatDao().deleteActiveAgentRun(sessionId) }
+                }
                 _streamStartedAt.value = null
                 apiClient.cancelActive()
                 AgentExecutionService.release(getApplication())
@@ -2694,6 +2761,162 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pendingConfirmation.value = null
         current?.onDecision?.invoke(ConfirmationDecision(confirmed, selectedIds, remember))
     }
+
+    fun resolveAskUser(answer: String?, skipped: Boolean = false) {
+        val current = _pendingAskUser.value
+        _pendingAskUser.value = null
+        current?.onAnswer?.invoke(answer?.trim(), skipped)
+    }
+
+    fun dismissInterruptedRun() {
+        val run = _interruptedRun.value ?: return
+        _interruptedRun.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { ChatDatabase.get(getApplication()).chatDao().deleteActiveAgentRun(run.sessionId) }
+        }
+    }
+
+    fun resumeInterruptedRun() {
+        val run = _interruptedRun.value ?: return
+        _interruptedRun.value = null
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ChatDatabase.get(getApplication()).chatDao().deleteActiveAgentRun(run.sessionId)
+                }
+            }
+            openSession(run.sessionId)
+            sendMessage("Продолжи прерванную задачу (остановились на шаге ${run.stepIndex}: ${run.statusText}): ${run.userPrompt}")
+        }
+    }
+
+    // --- Скиллы SKILL.md (Этап 2.1) ---
+
+    fun refreshSkills() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _skills.value = SkillsStore.loadAll(getApplication(), _settings.value.defaultWorkingDir.ifBlank { null })
+        }
+    }
+
+    fun setSkillEnabled(skillId: String, enabled: Boolean) {
+        SkillsStore.setSkillEnabled(getApplication(), skillId, enabled)
+        refreshSkills()
+    }
+
+    fun saveSkill(
+        name: String,
+        description: String,
+        body: String,
+        scope: SkillScope
+    ): Result<SkillEntry> {
+        val res = SkillsStore.saveSkill(
+            context = getApplication(),
+            name = name,
+            description = description,
+            body = body,
+            scope = scope,
+            workspaceRoot = _settings.value.defaultWorkingDir.ifBlank { null }
+        )
+        if (res.isSuccess) refreshSkills()
+        return res
+    }
+
+    fun deleteSkill(skill: SkillEntry) {
+        SkillsStore.deleteSkill(getApplication(), skill)
+        refreshSkills()
+    }
+
+    fun importSkillFromUri(uri: android.net.Uri): Result<Int> = runCatching {
+        val app = getApplication<android.app.Application>()
+        val resolver = app.contentResolver
+        val fileName = resolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "SKILL.md"
+
+        val workspace = _settings.value.defaultWorkingDir.ifBlank { null }
+        if (fileName.endsWith(".zip", ignoreCase = true)) {
+            val tmpZip = java.io.File(app.cacheDir, "import_${System.currentTimeMillis()}.zip")
+            try {
+                resolver.openInputStream(uri)?.use { input ->
+                    tmpZip.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Не удалось открыть архив")
+                val imported = SkillsStore.importFromZipFile(app, tmpZip, SkillScope.GLOBAL, workspace).getOrThrow()
+                refreshSkills()
+                imported.size
+            } finally {
+                tmpZip.delete()
+            }
+        } else {
+            val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Не удалось прочитать файл")
+            SkillsStore.importFromMarkdownContent(app, fileName, content, SkillScope.GLOBAL, workspace).getOrThrow()
+            refreshSkills()
+            1
+        }
+    }
+
+    // --- Постоянная память по темам (Этап 2.4) ---
+
+    fun refreshMemoryTopics() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _memoryTopics.value = MemoryStore.listTopics(getApplication())
+        }
+    }
+
+    fun saveMemoryTopic(topic: String, content: String): Result<MemoryTopic> {
+        val res = MemoryStore.saveTopic(getApplication(), topic, content, append = false)
+        if (res.isSuccess) refreshMemoryTopics()
+        return res
+    }
+
+    fun deleteMemoryTopic(topic: String) {
+        MemoryStore.deleteTopic(getApplication(), topic)
+        refreshMemoryTopics()
+    }
+
+    // --- MCP-серверы (Этап 2.5) ---
+
+    fun refreshMcpServers() {
+        _mcpServers.value = McpClient.loadServers(getApplication())
+        _mcpToolsCount.value = McpClient.getCachedTools().size
+    }
+
+    fun saveMcpServer(config: McpServerConfig, authToken: String? = null) {
+        _mcpServers.value = McpClient.addOrUpdateServer(getApplication(), config, authToken)
+        syncMcpTools()
+    }
+
+    fun deleteMcpServer(serverId: String) {
+        _mcpServers.value = McpClient.deleteServer(getApplication(), serverId)
+        _mcpToolsCount.value = McpClient.getCachedTools().size
+    }
+
+    fun syncMcpTools(onComplete: ((Int, String?) -> Unit)? = null) {
+        viewModelScope.launch {
+            val results = McpClient.refreshAllEnabledServers(getApplication())
+            val count = McpClient.getCachedTools().size
+            _mcpToolsCount.value = count
+            val firstErr = results.values.firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+            onComplete?.invoke(count, firstErr)
+        }
+    }
+
+    // --- Share-sheet (Этап 2.5) ---
+
+    fun receiveSharedContent(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            _pendingSharedDraft.value = clean
+        }
+    }
+
+    fun consumeSharedDraft(): String? {
+        val value = _pendingSharedDraft.value
+        _pendingSharedDraft.value = null
+        return value
+    }
+
 
     /**
      * Решение пользователя по плану шагов.
@@ -3445,6 +3668,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             summarizeOlderContextIfNeeded(sessionId, activeProvider, activeModel, force = false)
 
             _currentStatus.value = "Шаг $step · $activeModel"
+            val lastUserText = _messages.value.lastOrNull { it.role == MessageRole.USER }?.content?.take(300).orEmpty()
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
+                        ActiveAgentRunEntity(
+                            sessionId = sessionId,
+                            userPrompt = lastUserText,
+                            stepIndex = step,
+                            statusText = "Шаг $step · $activeModel",
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
             _streamingReasoning.value = ""
 
             val metrics = GenerationMetrics()
@@ -4134,6 +4371,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // списки разойдутся - на этом в проекте уже была ошибка.
         val blockedByReadOnly = _settings.value.readOnlyMode && isDangerous
 
+        // Интерактивный вопрос пользователю (`ask_user`)
+        if (call.name.substringAfterLast(":") == "ask_user") {
+            val argsObj = try {
+                if (call.arguments.isBlank()) JSONObject() else JSONObject(call.arguments)
+            } catch (_: Exception) { JSONObject() }
+            val question = argsObj.optString("question", "").trim()
+            val optionsArr = argsObj.optJSONArray("options")
+            val options = buildList {
+                if (optionsArr != null) {
+                    for (i in 0 until optionsArr.length()) {
+                        val opt = optionsArr.optString(i, "").trim()
+                        if (opt.isNotEmpty()) add(opt)
+                    }
+                }
+            }
+            val allowCustom = argsObj.optBoolean("allow_custom", true)
+            val allowSkip = argsObj.optBoolean("allow_skip", true)
+
+            val (userAnswer, wasSkipped) = if (question.isBlank()) {
+                "Ошибка: пустой вопрос" to false
+            } else {
+                suspendCancellableCoroutine<Pair<String?, Boolean>> { continuation ->
+                    _pendingAskUser.value = AskUserRequest(
+                        question = question,
+                        options = options,
+                        allowCustom = allowCustom,
+                        allowSkip = allowSkip,
+                        onAnswer = { ans, skipped ->
+                            if (continuation.isActive) continuation.resume(ans to skipped)
+                        }
+                    )
+                    if (!isAppInForeground && _settings.value.notifyOnCompletion) {
+                        TaskNotificationManager.notifyConfirmationRequired(
+                            getApplication(),
+                            sessionId = sessionId,
+                            actionTitle = "Вопрос агента: ${question.take(100)}"
+                        )
+                    }
+                }
+            }
+            _pendingAskUser.value = null
+            val toolOutputText = when {
+                stopRequested -> "Задача остановлена пользователем."
+                wasSkipped -> "Пользователь пропустил вопрос. Продолжи с разумным допущением."
+                userAnswer.isNullOrBlank() -> "Пользователь не ввёл ответ."
+                else -> "Ответ пользователя: $userAnswer"
+            }
+            val updated = _messages.value.map { msg ->
+                if (msg.id == messageId) msg.copy(isRunning = false, toolOutput = toolOutputText) else msg
+            }
+            _messages.value = updated
+            conversationJson.put(
+                JSONObject().apply {
+                    put("role", "tool")
+                    put("tool_call_id", call.id)
+                    put("content", toolOutputText)
+                }
+            )
+            persistContext(sessionId)
+            return
+        }
+
+
         // Сухой прогон - тот же набор операций, но по другой причине: не «нельзя»,
         // а «покажи, что будет сделано». Тексты ответов поэтому разные.
         val blockedByDryRun = dryRunActive && isDangerous
@@ -4326,7 +4626,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val decision = suspendCancellableCoroutine { continuation ->
-                _pendingConfirmation.value = ConfirmationRequest(
+                val req = ConfirmationRequest(
                     toolName = call.name,
                     title = info.title,
                     details = info.details,
@@ -4338,11 +4638,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (continuation.isActive) continuation.resume(userDecision)
                     }
                 )
+                _pendingConfirmation.value = req
                 if (!isAppInForeground && _settings.value.notifyOnCompletion) {
                     TaskNotificationManager.notifyConfirmationRequired(
                         getApplication(),
                         sessionId = sessionId,
-                        actionTitle = info.title
+                        actionTitle = info.title,
+                        requestId = req.id
                     )
                 }
             }
@@ -4754,6 +5056,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (projectInstructions.isNotBlank()) {
             content = content.trimEnd() + projectInstructions
         }
+        val memoryContext = MemoryStore.buildMemoryPromptContext(_memoryTopics.value)
+        if (memoryContext.isNotBlank()) {
+            content = content.trimEnd() + "
+
+" + memoryContext
+        }
+        val skillsCatalog = SkillsStore.buildSkillsPromptCatalog(_skills.value)
+        if (skillsCatalog.isNotBlank()) {
+            content = content.trimEnd() + "
+
+" + skillsCatalog
+        }
         // Пояснение к урезанному набору. Без него модель просто не знает, что
         // инструмент существует, и отвечает «не могу» вместо подключения.
         activeToolScope?.let { scope ->
@@ -4952,6 +5266,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Снимаем обработчик «Стоп»: статическая карта не должна держать
         // уничтоженную ViewModel, иначе кнопка в уведомлении будет бить в неё.
         AgentExecutionService.unregisterStopHandler(taskOwnerId)
+        NotificationActionReceiver.unregisterConfirmationHandler(taskOwnerId)
         voiceManager.destroy()
         apiClient.cancelActive()
     }

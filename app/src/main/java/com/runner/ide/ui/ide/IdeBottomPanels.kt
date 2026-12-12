@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,7 +60,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import com.runner.ide.data.GitHubAccountProfile
+import com.runner.ide.data.GitHubDeviceCodeSession
+import com.runner.ide.ide.IdeArtifactItem
+import com.runner.ide.ide.IdeArtifactType
 import com.runner.ide.ide.IdeBottomPanel
+import com.runner.ide.ide.IdeGitCommitEntry
 import com.runner.ide.ide.IdeGitBranch
 import com.runner.ide.ide.IdeGitFileEntry
 import com.runner.ide.ide.IdeGitStatus
@@ -138,6 +150,21 @@ fun IdeBottomDock(
     onCommitGit: () -> Unit = {},
     onCheckoutGitBranch: (branchName: String, createNew: Boolean) -> Unit = { _, _ -> },
     onOpenGitFile: (String) -> Unit = {},
+    gitCommits: List<IdeGitCommitEntry> = emptyList(),
+    githubProfile: GitHubAccountProfile? = null,
+    githubDeviceSession: GitHubDeviceCodeSession? = null,
+    isGitHubAuthBusy: Boolean = false,
+    onStartGitHubLogin: (String?) -> Unit = {},
+    onCancelGitHubLogin: () -> Unit = {},
+    onSignOutGitHub: () -> Unit = {},
+    onApplyGitHubIdentity: () -> Unit = {},
+    onGitPull: () -> Unit = {},
+    onGitPush: () -> Unit = {},
+    onGitClone: (remoteUrl: String, folderName: String) -> Unit = { _, _ -> },
+    onCreatePullRequest: (title: String, body: String, base: String) -> Unit = { _, _, _ -> },
+    artifacts: List<IdeArtifactItem> = emptyList(),
+    onRefreshArtifacts: () -> Unit = {},
+    onOpenArtifact: (IdeArtifactItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val dirtyCount = remember(openTabs) { openTabs.count { it.isDirty } }
@@ -215,6 +242,12 @@ fun IdeBottomDock(
                     badge = if (gitStatus.entries.isNotEmpty()) gitStatus.entries.size.toString() else null,
                     onClick = { onSelectPanel(IdeBottomPanel.GIT) }
                 )
+                BottomPanelTab(
+                    label = "Артефакты",
+                    selected = activePanel == IdeBottomPanel.ARTIFACTS,
+                    badge = if (artifacts.isNotEmpty()) artifacts.size.toString() else null,
+                    onClick = { onSelectPanel(IdeBottomPanel.ARTIFACTS) }
+                )
             }
 
             if (activePanel != IdeBottomPanel.NONE) {
@@ -284,6 +317,10 @@ fun IdeBottomDock(
                     IdeBottomPanel.GIT -> IdeGitPanel(
                         status = gitStatus,
                         branches = gitBranches,
+                        commits = gitCommits,
+                        githubProfile = githubProfile,
+                        githubDeviceSession = githubDeviceSession,
+                        isGitHubAuthBusy = isGitHubAuthBusy,
                         diffText = gitDiffText,
                         diffTitle = gitDiffTitle,
                         isBusy = isGitBusy,
@@ -296,7 +333,20 @@ fun IdeBottomDock(
                         onCommitMessageChange = onGitCommitMessageChange,
                         onCommit = onCommitGit,
                         onCheckoutBranch = onCheckoutGitBranch,
-                        onOpenFile = onOpenGitFile
+                        onOpenFile = onOpenGitFile,
+                        onStartGitHubLogin = onStartGitHubLogin,
+                        onCancelGitHubLogin = onCancelGitHubLogin,
+                        onSignOutGitHub = onSignOutGitHub,
+                        onApplyGitHubIdentity = onApplyGitHubIdentity,
+                        onPull = onGitPull,
+                        onPush = onGitPush,
+                        onClone = onGitClone,
+                        onCreatePr = onCreatePullRequest
+                    )
+                    IdeBottomPanel.ARTIFACTS -> IdeArtifactsPanel(
+                        artifacts = artifacts,
+                        onRefresh = onRefreshArtifacts,
+                        onOpenArtifact = onOpenArtifact
                     )
                     IdeBottomPanel.NONE -> Unit
                 }
@@ -1392,6 +1442,10 @@ private fun IdeDiffPanel(
 private fun IdeGitPanel(
     status: IdeGitStatus,
     branches: List<IdeGitBranch>,
+    commits: List<IdeGitCommitEntry>,
+    githubProfile: GitHubAccountProfile?,
+    githubDeviceSession: GitHubDeviceCodeSession?,
+    isGitHubAuthBusy: Boolean,
     diffText: String,
     diffTitle: String,
     isBusy: Boolean,
@@ -1404,10 +1458,22 @@ private fun IdeGitPanel(
     onCommitMessageChange: (String) -> Unit,
     onCommit: () -> Unit,
     onCheckoutBranch: (branchName: String, createNew: Boolean) -> Unit,
-    onOpenFile: (String) -> Unit
+    onOpenFile: (String) -> Unit,
+    onStartGitHubLogin: (String?) -> Unit,
+    onCancelGitHubLogin: () -> Unit,
+    onSignOutGitHub: () -> Unit,
+    onApplyGitHubIdentity: () -> Unit,
+    onPull: () -> Unit,
+    onPush: () -> Unit,
+    onClone: (remoteUrl: String, folderName: String) -> Unit,
+    onCreatePr: (title: String, body: String, base: String) -> Unit
 ) {
     var branchMenuExpanded by remember { mutableStateOf(false) }
     var showNewBranchDialog by remember { mutableStateOf(false) }
+    var showGitHubDialog by remember { mutableStateOf(false) }
+    var showCloneDialog by remember { mutableStateOf(false) }
+    var showLogDialog by remember { mutableStateOf(false) }
+    var showPrDialog by remember { mutableStateOf(false) }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Column(
@@ -1565,6 +1631,85 @@ private fun IdeGitPanel(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         )
+        // Панель GitHub OAuth и удалённых операций (Push / Pull / Clone / Log / PR)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = { showGitHubDialog = true },
+                shape = RunnerShapes.small,
+                color = if (githubProfile != null) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+            ) {
+                Text(
+                    text = if (githubProfile != null) "GitHub: @${githubProfile.login}" else "Войти в GitHub",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (githubProfile != null) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            if (status.isGitRepo) {
+                Surface(
+                    onClick = { if (!isBusy) onPull() },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text("Pull", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+                Surface(
+                    onClick = { if (!isBusy) onPush() },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        "Push",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    onClick = { showLogDialog = true },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        "Log (${commits.size})",
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    onClick = { showPrDialog = true },
+                    shape = RunnerShapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text("PR", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+            }
+            Surface(
+                onClick = { showCloneDialog = true },
+                shape = RunnerShapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Text("Clone", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+        }
 
         when {
             !status.errorMessage.isNullOrBlank() -> {
@@ -1758,6 +1903,264 @@ private fun IdeGitPanel(
         }
     }
 
+
+    if (showGitHubDialog) {
+        val ctx = LocalContext.current
+        var customClientId by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showGitHubDialog = false },
+            title = { Text("GitHub (OAuth Device Flow)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (githubProfile != null) {
+                        Text(
+                            text = "Подключён аккаунт @${githubProfile.login}",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = TypeScale.body
+                        )
+                        Text(
+                            text = "${githubProfile.effectiveGitName} <${githubProfile.effectiveGitEmail}>",
+                            fontFamily = RobotoMono,
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onApplyGitHubIdentity,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Записать git user.name и user.email")
+                        }
+                        TextButton(
+                            onClick = onSignOutGitHub,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Выйти из GitHub", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else if (githubDeviceSession != null) {
+                        Text(
+                            text = "Введите этот код на GitHub:",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            shape = RunnerShapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = githubDeviceSession.userCode,
+                                fontFamily = RobotoMono,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cb = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    cb.setPrimaryClip(
+                                        android.content.ClipData.newPlainText("GitHub Code", githubDeviceSession.userCode)
+                                    )
+                                    android.widget.Toast.makeText(ctx, "Код скопирован", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Копировать")
+                            }
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(githubDeviceSession.verificationUri)))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Открыть")
+                            }
+                        }
+                        Text(
+                            text = "Ожидаю подтверждения в браузере…",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    } else {
+                        Text(
+                            text = "Авторизация за 2 шага без ручного создания PAT. Токен шифруется в Android Keystore (AES-256-GCM).",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = customClientId,
+                            onValueChange = { customClientId = it },
+                            label = { Text("OAuth Client ID (необязательно)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = { onStartGitHubLogin(customClientId.takeIf { it.isNotBlank() }) },
+                            enabled = !isGitHubAuthBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isGitHubAuthBusy) "Запрос кода…" else "Получить код устройства")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGitHubDialog = false }) { Text("Закрыть") }
+            },
+            dismissButton = if (githubDeviceSession != null) {
+                {
+                    TextButton(onClick = onCancelGitHubLogin) { Text("Отменить вход") }
+                }
+            } else null
+        )
+    }
+
+    if (showCloneDialog) {
+        var repoUrl by remember { mutableStateOf("") }
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCloneDialog = false },
+            title = { Text("Клонировать репозиторий") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = repoUrl,
+                        onValueChange = { repoUrl = it },
+                        label = { Text("URL репозитория") },
+                        placeholder = { Text("https://github.com/user/repo.git") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = folderName,
+                        onValueChange = { folderName = it },
+                        label = { Text("Имя папки (необязательно)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = repoUrl.isNotBlank(),
+                    onClick = {
+                        onClone(repoUrl, folderName)
+                        showCloneDialog = false
+                    }
+                ) { Text("Клонировать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCloneDialog = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showLogDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogDialog = false },
+            title = { Text("История коммитов (git log)") },
+            text = {
+                if (commits.isEmpty()) {
+                    Text("Коммитов пока нет.", fontSize = TypeScale.caption)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        commits.forEach { commit ->
+                            Column {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = commit.shortHash,
+                                        fontFamily = RobotoMono,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "${commit.author} · ${commit.relativeDate}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = commit.subject,
+                                    fontSize = TypeScale.caption,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLogDialog = false }) { Text("Закрыть") }
+            }
+        )
+    }
+
+    if (showPrDialog) {
+        var prTitle by remember { mutableStateOf("") }
+        var prBody by remember { mutableStateOf("") }
+        var prBase by remember { mutableStateOf("main") }
+        AlertDialog(
+            onDismissRequest = { showPrDialog = false },
+            title = { Text("Создать Pull Request") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Ветка-источник: ${status.branch ?: "неизвестна"}",
+                        fontFamily = RobotoMono,
+                        fontSize = TypeScale.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = prTitle,
+                        onValueChange = { prTitle = it },
+                        label = { Text("Заголовок PR") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = prBase,
+                        onValueChange = { prBase = it },
+                        label = { Text("Целевая ветка (base)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = prBody,
+                        onValueChange = { prBody = it },
+                        label = { Text("Описание") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = prTitle.isNotBlank(),
+                    onClick = {
+                        onCreatePr(prTitle, prBody, prBase)
+                        showPrDialog = false
+                    }
+                ) { Text("Создать PR") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPrDialog = false }) { Text("Отмена") }
+            }
+        )
+    }
+
     if (showNewBranchDialog) {
         var newBranchName by remember { mutableStateOf("") }
         AlertDialog(
@@ -1879,6 +2282,117 @@ private fun GitFileRow(
                 },
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
             )
+        }
+    }
+}
+
+
+@Composable
+private fun IdeArtifactsPanel(
+    artifacts: List<IdeArtifactItem>,
+    onRefresh: () -> Unit,
+    onOpenArtifact: (IdeArtifactItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Артефакты (HTML / SVG / изображения)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = RunnerIcons.Refresh,
+                    contentDescription = "Обновить артефакты",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+        if (artifacts.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Созданные HTML, SVG и изображения из рабочей папки появятся здесь с живым превью и автообновлением.",
+                    fontSize = TypeScale.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(artifacts, key = { it.path }) { item ->
+                    Surface(
+                        onClick = { onOpenArtifact(item) },
+                        shape = RunnerShapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = when (item.type) {
+                                    IdeArtifactType.IMAGE -> RunnerIcons.Image
+                                    else -> RunnerIcons.PlayCircle
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    fontSize = TypeScale.label,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.type.label} · ${item.relativePath}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Открыть",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -1,11 +1,14 @@
 package com.runner.ide.ui.commands
 
+import com.runner.ide.data.SkillEntry
+
 /** Группа команд для палитры и шторки помощи. */
 enum class SlashCommandGroup(val label: String) {
     TASK("Задача"),
     CHAT("Чат"),
     MODES("Режимы"),
     CUSTOM("Свои"),
+    SKILLS("Скиллы"),
     HELP("Справка")
 }
 
@@ -29,17 +32,21 @@ data class SlashCommand(
     val availableWhileRunning: Boolean = false,
     /** Своя команда из настроек, а не встроенная. */
     val isCustom: Boolean = false,
-    /** Шаблон промпта для своей команды. */
-    val promptTemplate: String? = null
+    /** Шаблон промпта для своей команды или тело инструкции SKILL.md. */
+    val promptTemplate: String? = null,
+    /** Команда вызова скилла в формате SKILL.md. */
+    val isSkill: Boolean = false,
+    /** Исходное имя скилла (для вызова и отображения). */
+    val skillName: String? = null
 ) {
     val invocation: String get() = "/$name"
 
     /**
      * Нужно ли после выбора команды оставить поле открытым для аргументов.
-     * Свои команды всегда дают дописать аргументы, даже если они не обязательны.
+     * Свои команды и скиллы всегда дают дописать аргументы, даже если они не обязательны.
      */
     val takesArgs: Boolean
-        get() = requiresArgs || !argsHint.isNullOrBlank() || isCustom
+        get() = requiresArgs || !argsHint.isNullOrBlank() || isCustom || isSkill
 }
 
 /** Разобранная команда: имя уже найдено в реестре, аргументы очищены. */
@@ -188,6 +195,33 @@ object SlashCommands {
         )
     )
 
+    /** Преобразует включённые скиллы `SKILL.md` в slash-команды для палитры. */
+    fun fromSkills(
+        skills: List<SkillEntry>,
+        occupiedNames: Set<String> = emptySet()
+    ): List<SlashCommand> {
+        val seen = HashSet<String>(occupiedNames.map { it.lowercase() })
+        val list = ArrayList<SlashCommand>()
+        for (skill in skills) {
+            if (!skill.enabled) continue
+            val slug = skill.slashName.lowercase()
+            if (slug.isBlank() || !seen.add(slug)) continue
+            list.add(
+                SlashCommand(
+                    name = slug,
+                    title = skill.name,
+                    description = skill.description,
+                    group = SlashCommandGroup.SKILLS,
+                    argsHint = "задача",
+                    isSkill = true,
+                    skillName = skill.name,
+                    promptTemplate = skill.body
+                )
+            )
+        }
+        return list
+    }
+
     /** Поиск по имени и алиасам. Регистр не важен, слэш можно не убирать. */
     fun find(nameOrAlias: String): SlashCommand? = findIn(all, nameOrAlias)
 
@@ -239,7 +273,8 @@ object SlashCommandParser {
 
         return commands.filter { command ->
             command.name.startsWith(query) ||
-                    command.aliases.any { alias -> alias.lowercase().startsWith(query) }
+                    command.aliases.any { alias -> alias.lowercase().startsWith(query) } ||
+                    (command.isSkill && command.title.lowercase().contains(query))
         }
     }
 }
@@ -260,6 +295,18 @@ data class SlashCommandAgentRequest(
 object SlashCommandRequests {
 
     fun from(command: SlashCommand, args: String): SlashCommandAgentRequest? {
+        if (command.isSkill) {
+            val body = command.promptTemplate?.trim().orEmpty()
+            if (body.isEmpty()) return null
+            val skillHeader = "Примени скилл «${command.skillName ?: command.title}» (SKILL.md):\n\n$body"
+            val fullPrompt = if (args.isNotBlank()) {
+                "$skillHeader\n\nЗапрос пользователя:\n${args.trim()}"
+            } else {
+                skillHeader
+            }
+            return SlashCommandAgentRequest(fullPrompt)
+        }
+
         command.promptTemplate?.let { template ->
             val prompt = CustomCommandValidation.expandPrompt(template, args)
             return prompt.takeIf { it.isNotBlank() }?.let { SlashCommandAgentRequest(it) }

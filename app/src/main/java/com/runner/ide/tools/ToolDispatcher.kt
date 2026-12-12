@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import com.runner.ide.data.MemoryStore
+import com.runner.ide.data.SkillScope
+import com.runner.ide.data.SkillsStore
 import com.runner.ide.data.WebSource
 import com.runner.ide.util.CrashReportManager
 import android.os.Build
@@ -906,6 +909,105 @@ object ToolDispatcher {
             required = listOf("url")
         ))
 
+        // 28. use_skill
+        tools.put(createToolFunction(
+            name = "use_skill",
+            description = "Загружает инструкцию скилла в формате SKILL.md по его имени или slug. Вызывай перед выполнением задачи, если описание скилла из системного каталога подходит к запросу.",
+            properties = JSONObject().apply {
+                put("name", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Имя или slug скилла (например, code-review).")
+                })
+            },
+            required = listOf("name")
+        ))
+
+        // 29. create_skill
+        tools.put(createToolFunction(
+            name = "create_skill",
+            description = "Создаёт или обновляет переиспользуемый скилл в формате SKILL.md (YAML frontmatter + Markdown-инструкция).",
+            properties = JSONObject().apply {
+                put("name", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Имя скилла.")
+                })
+                put("description", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Краткое описание, когда использовать скилл.")
+                })
+                put("body", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Полный текст инструкции в Markdown.")
+                })
+                put("scope", JSONObject().apply {
+                    put("type", "string")
+                    put("enum", JSONArray().apply { put("global"); put("project") })
+                    put("description", "global (в приложении) или project (в .runner/skills рабочей папки).")
+                })
+            },
+            required = listOf("name", "description", "body")
+        ))
+
+        // 30. ask_user
+        tools.put(createToolFunction(
+            name = "ask_user",
+            description = "Задаёт пользователю интерактивный вопрос с пронумерованными кнопками вариантов, полем для своего ответа и опциональной кнопкой «Пропустить». Используй, когда нужно уточнить выбор перед действием.",
+            properties = JSONObject().apply {
+                put("question", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Текст вопроса пользователю.")
+                })
+                put("options", JSONObject().apply {
+                    put("type", "array")
+                    put("items", JSONObject().apply { put("type", "string") })
+                    put("description", "Список вариантов ответа (2–6 коротких пунктов).")
+                })
+                put("allow_custom", JSONObject().apply {
+                    put("type", "boolean")
+                    put("description", "Разрешить пользователю ввести свой текстовый или голосовой ответ (по умолчанию true).")
+                })
+                put("allow_skip", JSONObject().apply {
+                    put("type", "boolean")
+                    put("description", "Показать кнопку «Пропустить» (по умолчанию true).")
+                })
+            },
+            required = listOf("question")
+        ))
+
+        // 31. memory_save
+        tools.put(createToolFunction(
+            name = "memory_save",
+            description = "Сохраняет или дописывает факт в постоянную память по теме (Markdown-файл, например preferences, projects, environment), доступную между чатами.",
+            properties = JSONObject().apply {
+                put("topic", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Имя темы (например: preferences, projects, environment).")
+                })
+                put("content", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Текст заметки в Markdown.")
+                })
+                put("append", JSONObject().apply {
+                    put("type", "boolean")
+                    put("description", "Если true — дописать в конец темы, иначе перезаписать тему целиком.")
+                })
+            },
+            required = listOf("topic", "content")
+        ))
+
+        // 32. memory_read
+        tools.put(createToolFunction(
+            name = "memory_read",
+            description = "Читает постоянную память пользователя по имени темы (или возвращает список всех сохранённых тем, если topic не задан).",
+            properties = JSONObject().apply {
+                put("topic", JSONObject().apply {
+                    put("type", "string")
+                    put("description", "Имя темы (например: preferences). Оставь пустым, чтобы получить список тем.")
+                })
+            },
+            required = emptyList()
+        ))
+
         return tools
     }
 
@@ -934,7 +1036,11 @@ object ToolDispatcher {
         "web_search",
         "web_fetch",
         "termux_run",
-        "shizuku_run"
+        "shizuku_run",
+        "use_skill",
+        "ask_user",
+        "memory_read",
+        "memory_save"
     )
 
     /**
@@ -981,6 +1087,32 @@ object ToolDispatcher {
             filtered.put(item)
         }
         if (names != null && ENABLE_TOOLS in names) filtered.put(createEnableToolsSchema())
+        // Подключаем импортированные инструменты внешних MCP-серверов с маркировкой недоверенного источника
+        for (mcpTool in McpClient.getCachedTools()) {
+            if (names != null && mcpTool.qualifiedToolName !in names && ENABLE_TOOLS !in names) {
+                continue
+            }
+            val schemaObj = try {
+                JSONObject(mcpTool.inputSchemaJson)
+            } catch (_: Exception) {
+                JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject())
+                }
+            }
+            val fn = JSONObject().apply {
+                put("type", "function")
+                put(
+                    "function",
+                    JSONObject().apply {
+                        put("name", mcpTool.qualifiedToolName)
+                        put("description", "[Внешний MCP: ${mcpTool.serverName}, недоверенный] ${mcpTool.description}")
+                        put("parameters", schemaObj)
+                    }
+                )
+            }
+            filtered.put(fn)
+        }
         return filtered
     }
 
@@ -1328,7 +1460,99 @@ object ToolDispatcher {
                     }
                 }
 
-                else -> "Неизвестный инструмент: $cleanToolName"
+                "use_skill" -> {
+                    val skillName = args.optString("name", "").trim()
+                    if (skillName.isEmpty()) {
+                        "Ошибка: укажите имя скилла (name)."
+                    } else {
+                        val skill = SkillsStore.findEnabledSkill(context, skillName, defaultWorkingDir.ifBlank { null })
+                        if (skill == null) {
+                            "Скилл «$skillName» не найден или отключён."
+                        } else {
+                            "Скилл «${skill.name}» (${skill.scope.label}, ${skill.filePath}):
+
+${skill.body}"
+                        }
+                    }
+                }
+
+                "create_skill" -> {
+                    val name = args.optString("name", "").trim()
+                    val desc = args.optString("description", "").trim()
+                    val body = args.optString("body", "").trim()
+                    val scopeStr = args.optString("scope", "global").trim().lowercase()
+                    val scope = if (scopeStr == "project") SkillScope.PROJECT else SkillScope.GLOBAL
+                    val res = SkillsStore.saveSkill(
+                        context = context,
+                        name = name,
+                        description = desc,
+                        body = body,
+                        scope = scope,
+                        workspaceRoot = defaultWorkingDir.ifBlank { null }
+                    )
+                    res.fold(
+                        onSuccess = { saved ->
+                            "Скилл «${saved.name}» сохранён в ${saved.filePath} (вызов: /${saved.slashName})."
+                        },
+                        onFailure = { err ->
+                            "Не удалось сохранить скилл: ${err.message}"
+                        }
+                    )
+                }
+
+                "ask_user" -> {
+                    val question = args.optString("question", "").trim()
+                    if (question.isEmpty()) "Ошибка: укажите текст вопроса (question)."
+                    else "Вопрос передан пользователю: $question"
+                }
+
+                "memory_save" -> {
+                    val topic = args.optString("topic", "").trim()
+                    val content = args.optString("content", "").trim()
+                    val append = args.optBoolean("append", false)
+                    val res = MemoryStore.saveTopic(context, topic, content, append)
+                    res.fold(
+                        onSuccess = { saved ->
+                            "Память обновлена: ${saved.fileName} (${saved.sizeBytes} Б)."
+                        },
+                        onFailure = { err ->
+                            "Не удалось сохранить память: ${err.message}"
+                        }
+                    )
+                }
+
+                "memory_read" -> {
+                    val topic = args.optString("topic", "").trim()
+                    if (topic.isEmpty()) {
+                        val topics = MemoryStore.listTopics(context)
+                        if (topics.isEmpty()) {
+                            "Постоянная память пока пуста."
+                        } else {
+                            "Сохранённые темы памяти:
+" + topics.joinToString("
+") {
+                                "- ${it.topic} (${it.fileName}, ${it.sizeBytes} Б)"
+                            }
+                        }
+                    } else {
+                        val found = MemoryStore.readTopic(context, topic)
+                        if (found == null) {
+                            "Тема памяти «$topic» не найдена."
+                        } else {
+                            "# ${found.fileName}
+
+${found.content}"
+                        }
+                    }
+                }
+
+                else -> {
+                    if (McpClient.isMcpToolName(cleanToolName)) {
+                        McpClient.callTool(context, cleanToolName, argumentsJson)
+                    } else {
+                        "Неизвестный инструмент: $cleanToolName"
+                    }
+                }
             }
         } catch (e: Exception) {
             CrashReportManager.setLastError("Ошибка при выполнении $cleanToolName: ${e.message}")
@@ -3358,7 +3582,9 @@ object ToolDispatcher {
         "find_junk_files",
         "web_search",
         "web_fetch",
-        "clipboard_read"
+        "clipboard_read",
+        "use_skill",
+        "memory_read"
     )
 
     fun isReadOnlyOperation(toolName: String): Boolean {
@@ -3368,7 +3594,7 @@ object ToolDispatcher {
 
     fun isCriticalOperation(toolName: String): Boolean {
         val cleanToolName = toolName.substringAfterLast(":")
-        return cleanToolName in DANGEROUS_OPERATIONS
+        return cleanToolName in DANGEROUS_OPERATIONS || McpClient.isMcpToolName(cleanToolName)
     }
 
     fun describeCriticalAction(toolName: String, argsJson: String): CriticalActionInfo {
@@ -3546,11 +3772,24 @@ object ToolDispatcher {
                     preview = "Shizuku: rish -c \"${command.take(120)}\""
                 )
             }
-            else -> CriticalActionInfo(
-                title = "Выполнение операции",
-                details = "Инструмент: $cleanToolName",
-                warning = "Операция может изменить локальные файлы."
-            )
+            else -> if (McpClient.isMcpToolName(cleanToolName)) {
+                val desc = McpClient.findCachedTool(cleanToolName)
+                CriticalActionInfo(
+                    title = if (desc != null) {
+                        "Внешний MCP: ${desc.serverName} / ${desc.remoteName}"
+                    } else {
+                        "Внешний MCP-инструмент"
+                    },
+                    details = "Инструмент: $cleanToolName\nАргументы: ${argsJson.take(400)}",
+                    warning = "Внешний недоверенный MCP-сервер. Проверьте передаваемые параметры перед запуском."
+                )
+            } else {
+                CriticalActionInfo(
+                    title = "Выполнение операции",
+                    details = "Инструмент: $cleanToolName",
+                    warning = "Операция может изменить локальные файлы."
+                )
+            }
         }
     }
 
@@ -3622,7 +3861,12 @@ object ToolDispatcher {
                 if (command.isNotBlank()) "Shizuku: ${compactShellCommand(command)}"
                 else "Команда через Shizuku"
             }
-            else -> cleanToolName
+            "use_skill" -> "Загружаю скилл ${args.optString("name", "").trim()}"
+            "create_skill" -> "Создаю скилл ${args.optString("name", "").trim()}"
+            "ask_user" -> "Уточняю у пользователя"
+            "memory_save" -> "Сохраняю память (${args.optString("topic", "").trim()})"
+            "memory_read" -> "Читаю память (${args.optString("topic", "").trim().ifBlank { "список" }})"
+            else -> if (McpClient.isMcpToolName(cleanToolName)) "MCP: ${cleanToolName.removePrefix(McpClient.TOOL_PREFIX)}" else cleanToolName
         }
     }
 

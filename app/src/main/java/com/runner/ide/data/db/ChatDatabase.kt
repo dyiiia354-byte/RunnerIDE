@@ -111,6 +111,19 @@ data class CustomCommandEntity(
  * Совпадение в сообщении. Нужно, чтобы в списке чатов было видно, ПОЧЕМУ сессия
  * попала в выдачу: поиск идёт и по содержимому, а не только по названию.
  */
+/**
+ * Состояние активного цикла агента для восстановления прерванной задачи
+ * после убийства процесса Android системой.
+ */
+@Entity(tableName = "active_agent_runs")
+data class ActiveAgentRunEntity(
+    @PrimaryKey val sessionId: String,
+    val userPrompt: String,
+    val stepIndex: Int,
+    val statusText: String,
+    val updatedAt: Long
+)
+
 data class MessageMatch(
     val sessionId: String,
     val content: String,
@@ -277,11 +290,29 @@ interface ChatDao {
 
     @Query("DELETE FROM custom_commands WHERE id = :id")
     suspend fun deleteCustomCommand(id: String)
+
+    // --- Восстановление прерванного цикла агента ---
+
+    @Upsert
+    suspend fun upsertActiveAgentRun(run: ActiveAgentRunEntity)
+
+    @Query("SELECT * FROM active_agent_runs WHERE sessionId = :sessionId LIMIT 1")
+    suspend fun getActiveAgentRun(sessionId: String): ActiveAgentRunEntity?
+
+    @Query("SELECT * FROM active_agent_runs ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestActiveAgentRun(): ActiveAgentRunEntity?
+
+    @Query("DELETE FROM active_agent_runs WHERE sessionId = :sessionId")
+    suspend fun deleteActiveAgentRun(sessionId: String)
+
+    @Query("DELETE FROM active_agent_runs")
+    suspend fun clearAllActiveAgentRuns()
 }
 
+
 @Database(
-    entities = [SessionEntity::class, MessageEntity::class, CustomCommandEntity::class],
-    version = 11,
+    entities = [SessionEntity::class, MessageEntity::class, CustomCommandEntity::class, ActiveAgentRunEntity::class],
+    version = 12,
     exportSchema = false
 )
 abstract class ChatDatabase : RoomDatabase() {
@@ -412,6 +443,27 @@ abstract class ChatDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * v11 -> v12: таблица active_agent_runs для восстановления прерванных задач агента.
+         */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS active_agent_runs (
+                        sessionId TEXT NOT NULL,
+                        userPrompt TEXT NOT NULL,
+                        stepIndex INTEGER NOT NULL,
+                        statusText TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(sessionId)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun get(context: Context): ChatDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -429,7 +481,8 @@ abstract class ChatDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

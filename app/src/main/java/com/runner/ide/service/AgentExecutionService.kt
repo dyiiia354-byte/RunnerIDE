@@ -254,6 +254,7 @@ class AgentExecutionService : Service() {
             ).apply {
                 description = "Показывает статус задачи, пока Runner работает в фоне"
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)
@@ -288,6 +289,8 @@ class AgentExecutionService : Service() {
             .setSmallIcon(R.drawable.ic_notification_runner)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(statusText))
             .setContentIntent(pendingOpenApp)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,

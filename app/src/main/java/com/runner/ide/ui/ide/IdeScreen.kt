@@ -441,7 +441,22 @@ fun IdeScreen(
                 val candidate = java.io.File(gitRoot, relPath)
                 val target = if (candidate.exists()) candidate else java.io.File(workspaceDir, relPath)
                 ideViewModel.openFile(target.absolutePath, closeExplorerOnMobile = true)
-            }
+            },
+            gitCommits = ideState.gitCommits,
+            githubProfile = ideState.githubProfile,
+            githubDeviceSession = ideState.githubDeviceSession,
+            isGitHubAuthBusy = ideState.isGitHubAuthBusy,
+            onStartGitHubLogin = { clientId -> ideViewModel.startGitHubDeviceLogin(clientId) },
+            onCancelGitHubLogin = { ideViewModel.cancelGitHubDeviceLogin() },
+            onSignOutGitHub = { ideViewModel.signOutGitHub() },
+            onApplyGitHubIdentity = { ideViewModel.applyGitHubIdentityToGit() },
+            onGitPull = { ideViewModel.gitPull() },
+            onGitPush = { ideViewModel.gitPush() },
+            onGitClone = { url, folder -> ideViewModel.gitClone(url, folder) },
+            onCreatePullRequest = { title, body, base -> ideViewModel.createGitHubPullRequest(title, body, base) },
+            artifacts = ideState.artifacts,
+            onRefreshArtifacts = { ideViewModel.refreshArtifacts() },
+            onOpenArtifact = { item -> ideViewModel.openArtifactPreview(item) }
         )
 
         // Нижняя строка состояния IDE

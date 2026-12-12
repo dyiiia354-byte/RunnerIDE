@@ -162,6 +162,10 @@ private sealed interface SettingsRoute {
     data object AgentTools : SettingsRoute
     data object AgentWorkspace : SettingsRoute
     data object Commands : SettingsRoute
+    data object Skills : SettingsRoute
+    data object Memory : SettingsRoute
+    data object McpServers : SettingsRoute
+    data object TermuxSetup : SettingsRoute
     data object Access : SettingsRoute
     data object Security : SettingsRoute
     data object Appearance : SettingsRoute
@@ -214,6 +218,10 @@ fun SettingsScreen(
         SettingsRoute.AgentTools -> "Инструменты и доступ"
         SettingsRoute.AgentWorkspace -> "Рабочая папка"
         SettingsRoute.Commands -> "Свои команды"
+        SettingsRoute.Skills -> "Скиллы (SKILL.md)"
+        SettingsRoute.Memory -> "Постоянная память"
+        SettingsRoute.McpServers -> "MCP-серверы"
+        SettingsRoute.TermuxSetup -> "Мастер Termux / Shizuku"
         SettingsRoute.Access -> "Доступы"
         SettingsRoute.Security -> "Безопасность"
         SettingsRoute.Appearance -> "Внешний вид"
@@ -312,6 +320,20 @@ fun SettingsScreen(
                     SettingsRoute.AgentWorkspace -> AgentWorkspaceSettings(viewModel)
 
                     SettingsRoute.Commands -> CustomCommandsScreen(viewModel)
+                    SettingsRoute.Skills -> SkillsScreen(viewModel)
+                    SettingsRoute.Memory -> MemoryScreen(viewModel)
+                    SettingsRoute.McpServers -> McpServersScreen(viewModel)
+                    SettingsRoute.TermuxSetup -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        TermuxSetupWizardSection(
+                            viewModel = viewModel,
+                            onOpenAppSettings = onOpenAppSettings
+                        )
+                    }
 
                     SettingsRoute.Access -> AccessSettings(viewModel, onOpenStorageSettings, onOpenAppSettings)
 
@@ -836,6 +858,34 @@ private fun SettingsRoot(
                 value = if (customCommands.isEmpty()) "Нет команд" else PluralUtils.commands(customCommands.size),
                 onClick = { onNavigate(SettingsRoute.Commands) },
                 icon = RunnerIcons.Terminal
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Скиллы (SKILL.md)",
+                value = "Claude / OpenCode",
+                onClick = { onNavigate(SettingsRoute.Skills) },
+                icon = RunnerIcons.Lightbulb
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Постоянная память",
+                value = "Markdown-темы",
+                onClick = { onNavigate(SettingsRoute.Memory) },
+                icon = RunnerIcons.Article
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "MCP-серверы",
+                value = "Внешние инструменты",
+                onClick = { onNavigate(SettingsRoute.McpServers) },
+                icon = RunnerIcons.Public
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = "Мастер Termux / Shizuku",
+                value = "Подключение среды",
+                onClick = { onNavigate(SettingsRoute.TermuxSetup) },
+                icon = RunnerIcons.Code
             )
         }
 

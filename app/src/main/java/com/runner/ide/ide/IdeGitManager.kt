@@ -1,6 +1,8 @@
 package com.runner.ide.ide
 
 import android.content.Context
+import com.runner.ide.data.GitHubAuthManager
+import com.runner.ide.data.GitHubPullRequestResult
 import com.runner.ide.tools.TermuxBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +78,68 @@ object IdeGitManager {
             .removePrefix("origin/")
         val flag = if (createNew) "-b " else ""
         return "git -C ${shellQuote(repoRoot)} checkout $flag${shellQuote(cleanBranch)}"
+    }
+
+    internal fun buildCloneCommand(remoteUrl: String, targetDir: String, token: String? = null): String {
+        val authUrl = GitHubAuthManager.injectTokenIntoHttpsUrl(remoteUrl, token)
+        return "git clone ${shellQuote(authUrl)} ${shellQuote(targetDir)}"
+    }
+
+    internal fun buildPullCommand(repoRoot: String, authRemoteUrl: String? = null): String {
+        return if (!authRemoteUrl.isNullOrBlank()) {
+            "git -C ${shellQuote(repoRoot)} pull ${shellQuote(authRemoteUrl)}"
+        } else {
+            "git -C ${shellQuote(repoRoot)} pull"
+        }
+    }
+
+    internal fun buildPushCommand(repoRoot: String, branch: String? = null, authRemoteUrl: String? = null): String {
+        val branchPart = branch?.takeIf { it.isNotBlank() && !it.startsWith("HEAD") }?.let { " ${shellQuote(it)}" }.orEmpty()
+        return if (!authRemoteUrl.isNullOrBlank()) {
+            "git -C ${shellQuote(repoRoot)} push -u ${shellQuote(authRemoteUrl)}$branchPart"
+        } else {
+            "git -C ${shellQuote(repoRoot)} push -u origin$branchPart"
+        }
+    }
+
+    internal fun buildLogCommand(repoRoot: String, limit: Int = 20): String {
+        val safeLimit = limit.coerceIn(1, 100)
+        return "git -C ${shellQuote(repoRoot)} log -n $safeLimit --pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s"
+    }
+
+    internal fun buildOriginUrlCommand(repoRoot: String): String =
+        "git -C ${shellQuote(repoRoot)} remote get-url origin"
+
+    internal fun buildSetUserConfigCommand(
+        repoRoot: String,
+        name: String,
+        email: String,
+        global: Boolean = false
+    ): String {
+        val scope = if (global) "--global " else ""
+        val prefix = if (global) "git" else "git -C ${shellQuote(repoRoot)}"
+        return "$prefix config ${scope}user.name ${shellQuote(name.trim())} && " +
+            "$prefix config ${scope}user.email ${shellQuote(email.trim())}"
+    }
+
+    /** Разбирает вывод `git log --pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s`. */
+    fun parseGitLog(output: String): List<IdeGitCommitEntry> {
+        val result = ArrayList<IdeGitCommitEntry>()
+        for (line in output.lines()) {
+            if (line.isBlank()) continue
+            val parts = line.split('')
+            if (parts.size < 5) continue
+            result.add(
+                IdeGitCommitEntry(
+                    hash = parts[0].trim(),
+                    shortHash = parts[1].trim(),
+                    author = parts[2].trim(),
+                    relativeDate = parts[3].trim(),
+                    subject = parts[4].trim()
+                )
+            )
+        }
+        return result
     }
 
     /**
@@ -267,6 +331,87 @@ object IdeGitManager {
             )
         }
         return executeGit(context, repoRoot, buildCheckoutCommand(repoRoot, branchName, createNew))
+    }
+
+    suspend fun cloneRepository(
+        context: Context,
+        remoteUrl: String,
+        targetDir: String
+    ): IdeGitCommandResult {
+        if (remoteUrl.isBlank()) {
+            return IdeGitCommandResult(success = false, exitCode = 1, errorMessage = "Укажите URL репозитория")
+        }
+        val parent = File(targetDir).parentFile?.apply { mkdirs() }?.absolutePath ?: targetDir
+        val token = GitHubAuthManager.getAccessToken(context)
+        return executeGit(context, parent, buildCloneCommand(remoteUrl, targetDir, token))
+    }
+
+    suspend fun getOriginUrl(context: Context, repoRoot: String): String? {
+        val res = executeGit(context, repoRoot, buildOriginUrlCommand(repoRoot))
+        return if (res.success) res.stdout.trim().takeIf { it.isNotBlank() } else null
+    }
+
+    suspend fun pull(context: Context, repoRoot: String): IdeGitCommandResult {
+        val token = GitHubAuthManager.getAccessToken(context)
+        val origin = if (!token.isNullOrBlank()) getOriginUrl(context, repoRoot) else null
+        val authUrl = origin?.let { GitHubAuthManager.injectTokenIntoHttpsUrl(it, token) }
+            ?.takeIf { it != origin }
+        return executeGit(context, repoRoot, buildPullCommand(repoRoot, authUrl))
+    }
+
+    suspend fun push(context: Context, repoRoot: String, branch: String? = null): IdeGitCommandResult {
+        val token = GitHubAuthManager.getAccessToken(context)
+        val origin = if (!token.isNullOrBlank()) getOriginUrl(context, repoRoot) else null
+        val authUrl = origin?.let { GitHubAuthManager.injectTokenIntoHttpsUrl(it, token) }
+            ?.takeIf { it != origin }
+        return executeGit(context, repoRoot, buildPushCommand(repoRoot, branch, authUrl))
+    }
+
+    suspend fun fetchLog(context: Context, repoRoot: String, limit: Int = 20): Result<List<IdeGitCommitEntry>> {
+        val res = executeGit(context, repoRoot, buildLogCommand(repoRoot, limit))
+        return if (res.success) {
+            Result.success(parseGitLog(res.stdout))
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: res.stderr.ifBlank { "Ошибка git log" }))
+        }
+    }
+
+    suspend fun configureUserIdentity(
+        context: Context,
+        repoRoot: String,
+        name: String,
+        email: String,
+        global: Boolean = true
+    ): IdeGitCommandResult {
+        if (name.isBlank() || email.isBlank()) {
+            return IdeGitCommandResult(success = false, exitCode = 1, errorMessage = "Укажите имя и email для git config")
+        }
+        return executeGit(context, repoRoot, buildSetUserConfigCommand(repoRoot, name, email, global))
+    }
+
+    suspend fun createPullRequest(
+        context: Context,
+        repoRoot: String,
+        title: String,
+        body: String,
+        head: String,
+        base: String = "main"
+    ): Result<GitHubPullRequestResult> {
+        val token = GitHubAuthManager.getAccessToken(context)
+            ?: return Result.failure(IllegalStateException("Сначала подключите аккаунт GitHub"))
+        val origin = getOriginUrl(context, repoRoot)
+            ?: return Result.failure(IllegalStateException("Не найден remote origin в репозитории"))
+        val ownerRepo = GitHubAuthManager.parseGitHubOwnerRepo(origin)
+            ?: return Result.failure(IllegalStateException("Remote origin не указывает на github.com: $origin"))
+        return GitHubAuthManager.createPullRequest(
+            token = token,
+            owner = ownerRepo.first,
+            repo = ownerRepo.second,
+            title = title,
+            body = body,
+            head = head,
+            base = base
+        )
     }
 
     private suspend fun executeGit(

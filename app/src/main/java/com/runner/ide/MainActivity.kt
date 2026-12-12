@@ -160,9 +160,65 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        val sessionId = intent?.getStringExtra("SESSION_ID")
+        if (intent == null) return
+        val sessionId = intent.getStringExtra("SESSION_ID")
         if (!sessionId.isNullOrBlank()) {
             viewModel.openSession(sessionId)
+        }
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                @Suppress("DEPRECATION")
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                val combined = buildString {
+                    if (subject.isNotEmpty()) appendLine(subject)
+                    if (sharedText.isNotEmpty()) appendLine(sharedText)
+                    if (streamUri != null) {
+                        val name = resolveSharedDisplayName(streamUri)
+                        appendLine("Вложение из Share: $name ($streamUri)")
+                    }
+                }.trim()
+                if (combined.isNotEmpty()) {
+                    viewModel.receiveSharedContent(combined)
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val uris: List<Uri> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                } else {
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                }
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                val combined = buildString {
+                    if (sharedText.isNotEmpty()) appendLine(sharedText)
+                    if (uris.isNotEmpty()) {
+                        appendLine("Передано файлов (${uris.size}):")
+                        uris.take(10).forEach { uri ->
+                            appendLine("- ${resolveSharedDisplayName(uri)} ($uri)")
+                        }
+                    }
+                }.trim()
+                if (combined.isNotEmpty()) {
+                    viewModel.receiveSharedContent(combined)
+                }
+            }
+        }
+    }
+
+    private fun resolveSharedDisplayName(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        } catch (_: Exception) {
+            uri.lastPathSegment?.substringAfterLast('/') ?: "file"
         }
     }
 
