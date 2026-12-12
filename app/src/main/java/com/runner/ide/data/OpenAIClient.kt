@@ -1840,7 +1840,7 @@ class OpenAIClient {
                         }
                     }
                     else -> ""
-                }.replace(Regex("\s+"), " ").trim()
+                }.replace(Regex("\\s+"), " ").trim()
 
                 when (role) {
                     "user" -> if (rawContent.isNotBlank()) {

@@ -1465,7 +1465,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun compressContextNow() {
         if (_isRunning.value || _isCompressingContext.value) return
         val sessionId = _currentSessionId.value ?: return
-        val provider = _activeProvider.value ?: return
+        val provider = activeProvider.value ?: return
         val model = provider.activeModel
         viewModelScope.launch {
             _isCompressingContext.value = true
