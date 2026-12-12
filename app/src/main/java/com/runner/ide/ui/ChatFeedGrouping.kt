@@ -204,6 +204,8 @@ import com.runner.ide.util.PluralUtils
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.components.WorkspaceModeSwitcher
 import com.runner.ide.ui.components.WorkspaceTab
+import androidx.compose.foundation.lazy.LazyListState
+import com.runner.ide.ui.components.ChatInputState
 
 
 /**
@@ -403,7 +405,7 @@ internal fun ChatMessageFeed(
     isSpeaking: Boolean,
     activeUtteranceId: String?,
     inputState: ChatInputState,
-    effortState: ReasoningEffortState,
+    effortState: ResolvedReasoningEffort,
     viewModel: MainViewModel,
     onOpenSettings: () -> Unit,
     onOpenModelPicker: () -> Unit,

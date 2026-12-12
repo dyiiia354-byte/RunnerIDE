@@ -598,9 +598,9 @@ internal fun ToolDispatcher.getToolsJsonImpl(names: Set<String>? = null): JSONAr
  * схемы, что уходит модели, поэтому шторка не может разойтись с запросом.
  * `enable_tools` скрываем: это служебный подключатель, а не действие.
  */
-internal fun ToolDispatcher.toolSummariesImpl(names: Set<String>? = null): List<ToolSummary> {
+internal fun ToolDispatcher.toolSummariesImpl(names: Set<String>? = null): List<ToolDispatcher.ToolSummary> {
     val json = getToolsJson(names)
-    val result = ArrayList<ToolSummary>(json.length())
+    val result = ArrayList<ToolDispatcher.ToolSummary>(json.length())
     for (index in 0 until json.length()) {
         val function = json.optJSONObject(index)?.optJSONObject("function") ?: continue
         val name = function.optString("name").trim()
@@ -610,7 +610,7 @@ internal fun ToolDispatcher.toolSummariesImpl(names: Set<String>? = null): List<
             .substringBefore(". ")
             .trim()
             .take(220)
-        result += ToolSummary(
+        result += ToolDispatcher.ToolSummary(
             name = name,
             description = description.ifBlank { "Без описания" }
         )

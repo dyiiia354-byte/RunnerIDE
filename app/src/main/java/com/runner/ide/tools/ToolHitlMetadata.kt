@@ -44,7 +44,7 @@ internal fun ToolDispatcher.isCriticalOperationImpl(toolName: String): Boolean {
     return cleanToolName in DANGEROUS_OPERATIONS || McpClient.isMcpToolName(cleanToolName)
 }
 
-internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJson: String): CriticalActionInfo {
+internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJson: String): ToolDispatcher.CriticalActionInfo {
     val cleanToolName = toolName.substringAfterLast(":")
     val args = try {
         if (argsJson.isBlank()) JSONObject() else JSONObject(argsJson)
@@ -66,7 +66,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
             } else {
                 emptyList()
             }
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Удаление данных",
                 details = "Объект: $path${if (recursive) " (рекурсивно, включая вложенные файлы)" else ""}",
                 warning = "Объект уедет в корзину и его можно будет вернуть кнопкой «Отменить». " +
@@ -82,7 +82,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
             val replaceAll = args.optBoolean("replace_all", false)
             val dryRun = args.optBoolean("dry_run", false)
             val diff = FileChangeTracker.LineDiff.compare(oldText, newText)
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = if (dryRun) "Предпросмотр правки файла" else "Точечная правка файла",
                 details = "Файл: $path" + if (replaceAll) " (заменить все совпадения)" else "",
                 warning = if (dryRun) {
@@ -97,7 +97,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
             val path = args.optString("path", "").trim()
             val append = args.optBoolean("append", false)
             val content = args.optString("content", "")
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = if (append) "Дозапись в файл" else "Перезапись файла",
                 details = "Файл: $path",
                 warning = if (append) {
@@ -113,7 +113,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         "move_file" -> {
             val src = args.optString("source_path", "").trim()
             val dest = args.optString("destination_path", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Перемещение",
                 details = "Из: $src\nВ: $dest",
                 warning = "Исходный путь перестанет существовать.",
@@ -125,7 +125,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
             // исполнится в execute. Здесь стояло 'all', а исполнялось
             // 'documents': диалог описывал не ту операцию, которую подтверждали.
             val category = args.optString("category", "documents")
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Сортировка загрузок",
                 details = "Категория: $category (папка Download)",
                 warning = "Файлы будут перемещены в Documents/Runner, Backups/APKs или Pictures/Runner.",
@@ -135,7 +135,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         "run_shell_command" -> {
             val command = args.optString("command", "").trim()
             val rootRequested = isRootShellCommand(command)
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = if (rootRequested) "Выполнение shell-команды (root)" else "Выполнение shell-команды",
                 details = command,
                 warning = if (rootRequested) {
@@ -151,7 +151,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         "copy_file" -> {
             val src = args.optString("source_path", "").trim()
             val dest = args.optString("destination_path", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Копирование",
                 details = "Из: $src\nВ: $dest",
                 warning = "Если файл назначения уже существует, он будет перезаписан.",
@@ -164,7 +164,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         "create_archive" -> {
             val zipPath = args.optString("zip_path", "").trim()
             val sources = args.optJSONArray("source_paths")?.length() ?: 0
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Создание архива",
                 details = "Архив: $zipPath\nИсходных путей: $sources",
                 warning = "Существующий архив по этому пути будет перезаписан.",
@@ -174,7 +174,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         "extract_archive" -> {
             val zipPath = args.optString("zip_path", "").trim()
             val targetDir = args.optString("target_dir", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Распаковка архива",
                 details = "Архив: $zipPath\nКуда: $targetDir",
                 warning = "Файлы с совпадающими именами в папке назначения будут перезаписаны.",
@@ -183,7 +183,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         }
         "clipboard_write" -> {
             val text = args.optString("text", "")
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Запись в буфер обмена",
                 details = "Текущее содержимое буфера будет заменено.",
                 warning = "Прежнее содержимое буфера восстановить не получится.",
@@ -192,7 +192,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         }
         "open_url" -> {
             val url = args.optString("url", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Открытие ссылки",
                 details = url,
                 warning = "Ссылка откроется в приложении, которое её обрабатывает.",
@@ -201,7 +201,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         }
         "termux_run" -> {
             val command = args.optString("command", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Команда в Termux",
                 details = "Команда: ${command.take(800)}",
                 warning = "Выполняется в окружении Termux с правами Termux. " +
@@ -211,7 +211,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         }
         "shizuku_run" -> {
             val command = args.optString("command", "").trim()
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Команда через Shizuku",
                 details = "Команда: ${command.take(800)}",
                 warning = "Выполняется с ADB-правами через Shizuku и rish. " +
@@ -221,7 +221,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
         }
         else -> if (McpClient.isMcpToolName(cleanToolName)) {
             val desc = McpClient.findCachedTool(cleanToolName)
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = if (desc != null) {
                     "Внешний MCP: ${desc.serverName} / ${desc.remoteName}"
                 } else {
@@ -231,7 +231,7 @@ internal fun ToolDispatcher.describeCriticalActionImpl(toolName: String, argsJso
                 warning = "Внешний недоверенный MCP-сервер. Проверьте передаваемые параметры перед запуском."
             )
         } else {
-            CriticalActionInfo(
+            ToolDispatcher.CriticalActionInfo(
                 title = "Выполнение операции",
                 details = "Инструмент: $cleanToolName",
                 warning = "Операция может изменить локальные файлы."
@@ -439,8 +439,8 @@ internal fun ToolDispatcher.existingFileInfo(rawPath: String): String? = try {
  * из сотни пунктов бессмысленно, а кнопка «удалить все» удалила бы больше,
  * чем показано. В этом случае пользователь подтверждает операцию целиком.
  */
-internal fun ToolDispatcher.collectActionItems(root: File, limit: Int = 60): List<ActionItem> {
-    val items = mutableListOf<ActionItem>()
+internal fun ToolDispatcher.collectActionItems(root: File, limit: Int = 60): List<ToolDispatcher.ActionItem> {
+    val items = mutableListOf<ToolDispatcher.ActionItem>()
     val stack = ArrayDeque<File>()
     stack.addLast(root)
 
@@ -453,7 +453,7 @@ internal fun ToolDispatcher.collectActionItems(root: File, limit: Int = 60): Lis
                 stack.addLast(child)
             } else {
                 items.add(
-                    ActionItem(
+                    ToolDispatcher.ActionItem(
                         id = child.absolutePath,
                         label = child.name,
                         detail = formatFileSize(child.length())

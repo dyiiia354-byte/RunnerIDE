@@ -594,10 +594,10 @@ object ToolDispatcher {
     fun deleteFile(rawPath: String, recursive: Boolean): String = deleteFileImpl(rawPath, recursive)
     fun createDir(rawPath: String): String = createDirImpl(rawPath)
     internal fun checkCopyOrMovePathConflict(
-        src: File,
-        dest: File,
-        actionLabel: String
-    ): String? = checkCopyOrMovePathConflictImpl(src, dest, actionLabel)
+        srcCanonical: String,
+        destCanonical: String,
+        srcIsDirectory: Boolean
+    ): String? = checkCopyOrMovePathConflictImpl(srcCanonical, destCanonical, srcIsDirectory)
     fun moveFile(rawSource: String, rawDest: String): String = moveFileImpl(rawSource, rawDest)
     fun copyFile(rawSource: String, rawDest: String): String = copyFileImpl(rawSource, rawDest)
     fun resolvePath(input: String, base: File? = null): File = resolvePathImpl(input, base)

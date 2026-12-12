@@ -111,7 +111,7 @@ internal fun MainViewModel.refreshTrashImpl() {
     viewModelScope.launch {
         _trashState.value = _trashState.value.copy(loading = true)
         val entries = withContext(Dispatchers.IO) { TrashStore.list() }
-        _trashState.value = TrashState(entries = entries, loading = false)
+        _trashState.value = MainViewModel.TrashState(entries = entries, loading = false)
     }
 }
 

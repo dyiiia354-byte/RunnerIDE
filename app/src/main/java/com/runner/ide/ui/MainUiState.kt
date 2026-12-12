@@ -184,16 +184,16 @@ data class PlanProposal(
 )
 
 /** SharedPreferences для одноразовых first-run флагов (общий с настройками). */
-private const val STORAGE_PREFS = "runner_settings"
+internal const val STORAGE_PREFS = "runner_settings"
 
 /** First-run диалог разрешений уже показывали. */
-private const val KEY_STORAGE_PROMPT_SHOWN = "storage_prompt_shown"
+internal const val KEY_STORAGE_PROMPT_SHOWN = "storage_prompt_shown"
 
 /** Маркер «инструменты не нужны» в ответе планировщика. */
-private const val NO_TOOLS_MARKER = "БЕЗ_ИНСТРУМЕНТОВ"
+internal const val NO_TOOLS_MARKER = "БЕЗ_ИНСТРУМЕНТОВ"
 
 /** Потолок шагов в плане (лимит исполнения всё равно задаёт maxSteps). */
-private const val MAX_PLAN_STEPS = 30
+internal const val MAX_PLAN_STEPS = 30
 
 /**
  * Сколько одинаковых вызовов ПОДРЯД терпим, прежде чем решить, что модель
@@ -201,60 +201,60 @@ private const val MAX_PLAN_STEPS = 30
  * а не защита: без счётчика зациклившаяся модель просто выжигает maxSteps,
  * и пользователь видит «достигнут лимит» без причины.
  */
-private const val LOOP_REPEAT_LIMIT = 3
+internal const val LOOP_REPEAT_LIMIT = 3
 
 /**
  * Предел памяти для набора «недоверенных» строк за сессию. Набор живёт весь
  * сеанс и без предела рос бы с каждым прочитанным файлом. Держим последние:
  * актуальная защита не должна незаметно съедать память.
  */
-private const val UNTRUSTED_LINES_LIMIT = 2_000
+internal const val UNTRUSTED_LINES_LIMIT = 2_000
 
 /** Сколько символов живых размышлений держать для UI. */
-private const val REASONING_LIVE_LIMIT = 4_000
+internal const val REASONING_LIVE_LIMIT = 4_000
 
 /** Предел длины реплики-нарратива в ленте. */
-private const val NARRATION_MAX_CHARS = 1_200
+internal const val NARRATION_MAX_CHARS = 1_200
 
 /** Добавка к системному промпту на один ход с включённым «Думать». */
-private const val THINKING_TURN_NOTE =
+internal const val THINKING_TURN_NOTE =
     "РЕЖИМ «ДУМАТЬ»: продумай задачу тщательно, проверь свои выводы и результаты инструментов. " +
             "Не выводи служебные рассуждения в ответ, если пользователь их не просил."
 
 /** Потолок инструкций проекта из RUNNER.md, которые попадают в системный промпт. */
-private const val MAX_PROJECT_INSTRUCTIONS_CHARS = 8_000
+internal const val MAX_PROJECT_INSTRUCTIONS_CHARS = 8_000
 
 /** Потолок длины сводки при /compact. */
-private const val COMPACT_SUMMARY_MAX_TOKENS = 4_000
+internal const val COMPACT_SUMMARY_MAX_TOKENS = 4_000
 
 /** Начало системного сообщения со сводкой после /compact. */
-private const val COMPACT_SUMMARY_MARKER = "Сводка предыдущего диалога"
+internal const val COMPACT_SUMMARY_MARKER = "Сводка предыдущего диалога"
 
 /** Сколько раз просим модель продолжить, если она закончила ход обещанием. */
-private const val MAX_PREFATORY_NUDGES = 2
+internal const val MAX_PREFATORY_NUDGES = 2
 
 /** Подсказка модели после служебного «сейчас посмотрю» без вызова инструмента. */
-private const val PREFATORY_NUDGE_TEXT =
+internal const val PREFATORY_NUDGE_TEXT =
     "СЛУЖЕБНАЯ ПРОВЕРКА: продолжай выполнение задачи. Предыдущий ответ был только " +
             "обещанием действия. Вызови нужный инструмент или дай окончательный результат."
 
 /** Сколько раз просим модель не сдаваться после текстового отказа без инструментов. */
-private const val MAX_CAPABILITY_NUDGES = 1
+internal const val MAX_CAPABILITY_NUDGES = 1
 
-private const val CAPABILITY_NUDGE_TEXT =
+internal const val CAPABILITY_NUDGE_TEXT =
     "СЛУЖЕБНАЯ ПРОВЕРКА: ты ответил отказом, но не вызвал ни одного инструмента. " +
             "Посмотри блок «СОСТОЯНИЕ УСТРОЙСТВА» и список доступных инструментов. " +
             "Попробуй другой законный способ: другой инструмент, другой путь, shell, поиск " +
             "Если действительно нужен доступ, назови конкретный тумблер или " +
             "разрешение. Не повторяй общий отказ."
 
-private val CAPABILITY_REFUSAL_MARKERS = listOf(
+internal val CAPABILITY_REFUSAL_MARKERS = listOf(
     "нет доступа", "не имею доступа", "нет прав", "не могу", "не умею",
     "не поддерживается", "невозможно", "не разрешено", "не удалось",
     "access denied", "not supported", "cannot", "can't"
 )
 
-private val ACTIONABLE_PROMPT_HINTS = listOf(
+internal val ACTIONABLE_PROMPT_HINTS = listOf(
     "открой", "запусти", "включи", "выключи", "найди", "поищи", "проверь",
     "посмотри", "сделай", "создай", "напиши", "удали", "перемести", "скопируй",
     "установи", "скачай", "почини", "исправь", "собери", "настрой", "выполни",

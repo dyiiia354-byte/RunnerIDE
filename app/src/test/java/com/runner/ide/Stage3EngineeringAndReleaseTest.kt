@@ -48,6 +48,7 @@ class Stage3EngineeringAndReleaseTest {
             "app/src/main/java/com/runner/ide/tools/StorageTools.kt",
             "app/src/main/java/com/runner/ide/tools/ShellTools.kt",
             "app/src/main/java/com/runner/ide/tools/WebTools.kt",
+            "app/src/main/java/com/runner/ide/tools/UrlAndClipboardTools.kt",
             "app/src/main/java/com/runner/ide/tools/IdeTools.kt",
             "app/src/main/java/com/runner/ide/tools/ToolHitlMetadata.kt",
             // SettingsScreen split

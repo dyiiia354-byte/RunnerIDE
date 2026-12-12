@@ -157,13 +157,13 @@ internal fun ToolDispatcher.organizeDownloadsImpl(category: String): String {
     }
 }
 
-internal fun ToolDispatcher.getStorageStatsImpl(): StorageStats? {
+internal fun ToolDispatcher.getStorageStatsImpl(): ToolDispatcher.StorageStats? {
     return try {
         val extDir = Environment.getExternalStorageDirectory()
         val stat = StatFs(extDir.path)
         val totalBytes = stat.blockCountLong * stat.blockSizeLong
         val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
-        StorageStats(
+        ToolDispatcher.StorageStats(
             usedBytes = (totalBytes - availableBytes).coerceAtLeast(0L),
             totalBytes = totalBytes
         )

@@ -204,6 +204,7 @@ import com.runner.ide.util.PluralUtils
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.components.WorkspaceModeSwitcher
 import com.runner.ide.ui.components.WorkspaceTab
+import com.runner.ide.ui.components.ChatInputState
 
 
 
@@ -215,8 +216,8 @@ internal fun ChatBottomComposerSection(
     isRunning: Boolean,
     streamingText: String,
     streamingReasoning: String,
-    currentStatus: String,
-    streamStartedAt: Long,
+    currentStatus: String?,
+    streamStartedAt: Long?,
     interruptedRun: com.runner.ide.data.db.ActiveAgentRunEntity?,
     pendingAskUser: AskUserRequest?,
     pendingConfirmation: ConfirmationRequest?,
@@ -226,7 +227,7 @@ internal fun ChatBottomComposerSection(
     inputState: ChatInputState,
     isListening: Boolean,
     rmsLevel: Float,
-    effortState: ReasoningEffortState,
+    effortState: ResolvedReasoningEffort,
     showInputEffortMenu: Boolean,
     onShowInputEffortMenu: (Boolean) -> Unit,
     allCommands: List<SlashCommand>,
@@ -389,8 +390,8 @@ internal fun ChatBottomComposerSection(
 }
 
 
-internal fun shareChatMarkdownFile(context: Context, markdown: String) {
-    val title = currentSessionTitle.ifBlank { "Чат Runner" }
+internal fun shareChatMarkdownFile(context: Context, sessionTitle: String, markdown: String) {
+    val title = sessionTitle.ifBlank { "Чат Runner" }
     val safeName = title
         .replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")
         .trim('_')

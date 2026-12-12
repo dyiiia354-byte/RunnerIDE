@@ -585,7 +585,7 @@ internal fun ToolDispatcher.moveFileImpl(rawSource: String, rawDest: String): St
 }
 
 /** Результат переноса через копирование. */
-private sealed interface FallbackMove {
+internal sealed interface FallbackMove {
     data object Moved : FallbackMove
 
     /**

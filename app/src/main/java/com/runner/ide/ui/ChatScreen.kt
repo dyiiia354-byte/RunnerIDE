@@ -279,7 +279,7 @@ fun ChatScreen(
         inputState.clear()
     }
 
-    fun shareMarkdown(markdown: String) = shareChatMarkdownFile(context, markdown)
+    fun shareMarkdown(markdown: String) = shareChatMarkdownFile(context, currentSessionTitle, markdown)
 
     /**
      * Локальные команды не уходят в модель: они меняют состояние приложения
