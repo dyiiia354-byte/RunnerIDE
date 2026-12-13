@@ -44,13 +44,9 @@ class Stage3ShowcaseAndOnboardingTest {
         val repoRoot = findRepoRoot()
         val requiredMedia = listOf(
             "docs/media/banner.webp",
-            "docs/media/chat-code.webp",
-            "docs/media/split-view-tablet.webp",
-            "docs/media/sora-editor-diff.webp",
-            "docs/media/agent-changes-rollback.webp",
-            "docs/media/live-webpreview.webp",
-            "docs/media/terminal-sh-termux.webp",
-            "docs/media/demo.gif"
+            "docs/media/chat-agent.jpg",
+            "docs/media/editor-terminal.jpg",
+            "docs/media/webpreview-svg.png"
         )
 
         requiredMedia.forEach { rel ->
