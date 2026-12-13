@@ -103,7 +103,7 @@ class OpenAIClient {
         apiKey: String,
         modelName: String,
         messages: JSONArray,
-        providerName: String = "",
+        reverseProxyUrl: String = "",
         timeoutSeconds: Int = 60,
         connectTimeoutSeconds: Int = 15,
         responseTimeoutSeconds: Int = timeoutSeconds,
@@ -456,7 +456,7 @@ class OpenAIClient {
         apiKey: String = "",
         timeoutSeconds: Int = 15,
         customHeaders: String = "",
-        reverseProxyUrl: String = ""
+        providerName: String = ""
     ): ConnectionTestResult = performTestConnection(
         targetUrl = targetUrl,
         apiKey = apiKey,
