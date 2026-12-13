@@ -10,8 +10,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
- * у прокси, которые отдают структурированные блоки.
- */
+/** Достаёт текст размышлений из ответа провайдера. */
 internal fun extractReasoningText(source: JSONObject): String? {
     source.optNullableString("reasoning_content")
         ?.takeIf { it.isNotEmpty() }
@@ -632,6 +631,8 @@ internal class ToolCallAccumulator {
     var thoughtSignature: String? = null
 }
 
+/**
+ * Сторож SSE-потока.
  *
  * OkHttp-таймаут следит за байтами, а не за смыслом: провайдер может слать
  * пустые keepalive-строки, и соединение будет жить вечно, пока модель молчит.

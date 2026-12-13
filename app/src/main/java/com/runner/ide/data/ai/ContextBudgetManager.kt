@@ -5,6 +5,7 @@ import org.json.JSONObject
 
 internal object ContextBudgetManager {
 
+    /**
      * Проверяет историю сообщений перед отправкой.
      * Для Gemini гарантирует наличие thought_signature у всех tool_calls в роли assistant.
      */
@@ -60,6 +61,7 @@ internal object ContextBudgetManager {
         return output
     }
 
+    /**
      * 1. system-сообщение остаётся всегда;
      * 2. хвост диалога (от последнего сообщения пользователя) сохраняется целиком;
      * 3. assistant с tool_calls и его ответы tool — неделимая группа.

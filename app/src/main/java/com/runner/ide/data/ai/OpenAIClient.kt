@@ -64,10 +64,6 @@ class OpenAIClient {
     private fun supportsOpenRouterReasoning(model: String): Boolean =
         OpenAIClient.supportsOpenRouterReasoning(model)
 
-    /**
-     * Достаёт текст размышлений в разных форматах:
-     * reasoning_content у DeepSeek, reasoning у OpenRouter, reasoning_details
-
     internal val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(30, TimeUnit.SECONDS)
