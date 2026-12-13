@@ -1,51 +1,51 @@
-<p align="center">
-  <img src="docs/media/banner.webp" width="100%" alt="Runner IDE — Автономная AI-IDE для Android без бэкенда">
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;img src=&quot;docs/media/banner.webp&quot; width=&quot;100%&quot; alt=&quot;Runner IDE — Автономная AI-IDE для Android без бэкенда&quot;&gt;
+&lt;/p&gt;
 
-<h1 align="center">Runner IDE</h1>
+&lt;h1 align=&quot;center&quot;&gt;Runner IDE&lt;/h1&gt;
 
-<p align="center">
-  <strong>Автономная AI-IDE для Android</strong> с редактором Sora Editor, Git, терминалом и tool calling.<br>
-  Работает напрямую с любым OpenAI-совместимым провайдером — <strong>без бэкенда, без root и без прослоек</strong>.
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;strong&gt;Автономная AI-IDE для Android&lt;/strong&gt; с редактором Sora Editor, Git, терминалом и tool calling.&lt;br&gt;
+  Работает напрямую с любым OpenAI-совместимым провайдером — &lt;strong&gt;без бэкенда, без root и без прослоек&lt;/strong&gt;.
+&lt;/p&gt;
 
-<p align="center">
-  <a href="https://github.com/ArddMobX/RunnerIDE/releases/latest"><img src="https://img.shields.io/github/v/release/ArddMobX/RunnerIDE?display_name=tag&style=flat-square&label=release&labelColor=0d1117&color=4a7dfb" alt="Latest Release"></a>
-  <a href="https://github.com/ArddMobX/RunnerIDE/releases"><img src="https://img.shields.io/github/downloads/ArddMobX/RunnerIDE/total?style=flat-square&label=downloads&labelColor=0d1117&color=3fb98b" alt="Downloads"></a>
-  <a href="https://github.com/ArddMobX/RunnerIDE/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ArddMobX/RunnerIDE/build.yml?branch=main&style=flat-square&label=CI&labelColor=0d1117" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-3DDC84?style=flat-square&labelColor=0d1117&logo=android&logoColor=white" alt="Android 8.0+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e6edf3?style=flat-square&labelColor=0d1117" alt="MIT License"></a>
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;a href=&quot;https://github.com/dyiiia354-byte/RunnerIDE/releases/latest&quot;&gt;&lt;img src=&quot;https://img.shields.io/github/v/release/dyiiia354-byte/RunnerIDE?display_name=tag&amp;style=flat-square&amp;label=release&amp;labelColor=0d1117&amp;color=4a7dfb&quot; alt=&quot;Latest Release&quot;&gt;&lt;/a&gt;
+  &lt;a href=&quot;https://github.com/dyiiia354-byte/RunnerIDE/releases&quot;&gt;&lt;img src=&quot;https://img.shields.io/github/downloads/dyiiia354-byte/RunnerIDE/total?style=flat-square&amp;label=downloads&amp;labelColor=0d1117&amp;color=3fb98b&quot; alt=&quot;Downloads&quot;&gt;&lt;/a&gt;
+  &lt;a href=&quot;https://github.com/dyiiia354-byte/RunnerIDE/actions/workflows/build.yml&quot;&gt;&lt;img src=&quot;https://img.shields.io/github/actions/workflow/status/dyiiia354-byte/RunnerIDE/build.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=0d1117&quot; alt=&quot;CI Status&quot;&gt;&lt;/a&gt;
+  &lt;img src=&quot;https://img.shields.io/badge/Android-8.0%2B%20(API%2026–35)-3DDC84?style=flat-square&amp;labelColor=0d1117&amp;logo=android&amp;logoColor=white&quot; alt=&quot;Android 8.0+&quot;&gt;
+  &lt;a href=&quot;LICENSE&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/license-MIT-e6edf3?style=flat-square&amp;labelColor=0d1117&quot; alt=&quot;MIT License&quot;&gt;&lt;/a&gt;
+&lt;/p&gt;
 
-<p align="center">
-  <a href="https://github.com/ArddMobX/RunnerIDE/releases/latest"><b>Скачать APK</b></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/ArddMobX/RunnerIDE/issues/new"><b>Сообщить о баге</b></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/ArddMobX/Runner"><b>Оригинальный Runner</b></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/releases/TEMPLATE.md"><b>Релиз-ноты</b></a>
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;a href=&quot;https://github.com/dyiiia354-byte/RunnerIDE/releases/latest&quot;&gt;&lt;b&gt;Скачать APK&lt;/b&gt;&lt;/a&gt;
+  &amp;nbsp;&amp;nbsp;·&amp;nbsp;&amp;nbsp;
+  &lt;a href=&quot;https://github.com/dyiiia354-byte/RunnerIDE/issues/new&quot;&gt;&lt;b&gt;Сообщить о баге&lt;/b&gt;&lt;/a&gt;
+  &amp;nbsp;&amp;nbsp;·&amp;nbsp;&amp;nbsp;
+  &lt;a href=&quot;https://github.com/ArddMobX/Runner&quot;&gt;&lt;b&gt;Оригинальный Runner&lt;/b&gt;&lt;/a&gt;
+  &amp;nbsp;&amp;nbsp;·&amp;nbsp;&amp;nbsp;
+  &lt;a href=&quot;docs/releases/TEMPLATE.md&quot;&gt;&lt;b&gt;Релиз-ноты&lt;/b&gt;&lt;/a&gt;
+&lt;/p&gt;
 
 <br>
 
 ## Интерфейс
 
-<p align="center">
-  <img src="docs/media/chat-agent.jpg" width="31%" alt="Чат с агентом, ход задачи и откат изменений">
-  &nbsp;
-  <img src="docs/media/editor-terminal.jpg" width="31%" alt="Редактор Sora Editor, терминал и кнопка Починить в AI">
-  &nbsp;
-  <img src="docs/media/webpreview-svg.png" width="31%" alt="Живой предпросмотр SVG и HTML в WebPreview">
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;img src=&quot;docs/media/chat-agent.jpg&quot; width=&quot;31%&quot; alt=&quot;Чат с агентом, ход задачи и откат изменений&quot;&gt;
+  &amp;nbsp;
+  &lt;img src=&quot;docs/media/editor-terminal.jpg&quot; width=&quot;31%&quot; alt=&quot;Редактор Sora Editor, терминал и кнопка Починить в AI&quot;&gt;
+  &amp;nbsp;
+  &lt;img src=&quot;docs/media/webpreview-svg.png&quot; width=&quot;31%&quot; alt=&quot;Живой предпросмотр SVG и HTML в WebPreview&quot;&gt;
+&lt;/p&gt;
 
-<p align="center">
-  <sub>Слева направо: ход задачи с откатом изменений в 1 клик · редактор Sora с терминалом и «Починить в AI» · живой WebPreview с консолью</sub>
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  &lt;sub&gt;Слева направо: ход задачи с откатом изменений в 1 клик · редактор Sora с терминалом и «Починить в AI» · живой WebPreview с консолью&lt;/sub&gt;
+&lt;/p&gt;
 
 ## Быстрый старт за 3 шага
 
-1. **Установите APK** из [Releases](https://github.com/ArddMobX/RunnerIDE/releases/latest) — рядом с каждой сборкой лежит `.sha256` для проверки целостности.
+1. **Установите APK** из [Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fdyiiia354-byte%2FRunnerIDE%2Freleases%2Flatest) — рядом с каждой сборкой лежит `.sha256` для проверки целостности.
 2. **Подключите провайдера** в мастере первого запуска — выберите пресет (OpenRouter, Gemini, Groq, DeepSeek, OpenAI или свой URL) и вставьте API-ключ. Ключ проверяется сразу при вводе, а подходящая модель подбирается автоматически.
 3. **Начните работу** в Чате или откройте проект во вкладке **Код** — агент прочитает файлы, внесёт правки с диффом, поможет починить ошибку прямо из терминала и откроет результат в `WebPreview`.
 
@@ -77,14 +77,14 @@
 
 | Провайдер | Base URL | Где взять ключ |
 |---|---|---|
-| **OpenRouter** | `https://openrouter.ai/api/v1` | [openrouter.ai/keys](https://openrouter.ai/keys) |
-| **Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai` | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
-| **Groq** | `https://api.groq.com/openai/v1` | [console.groq.com/keys](https://console.groq.com/keys) |
-| **DeepSeek** | `https://api.deepseek.com` | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) |
-| **OpenAI** | `https://api.openai.com/v1` | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | [openrouter.ai/keys](https://www.google.com/search?q=https%3A%2F%2Fopenrouter.ai%2Fkeys) |
+| **Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai` | [aistudio.google.com/app/apikey](https://www.google.com/search?q=https%3A%2F%2Faistudio.google.com%2Fapp%2Fapikey) |
+| **Groq** | `https://api.groq.com/openai/v1` | [console.groq.com/keys](https://www.google.com/search?q=https%3A%2F%2Fconsole.groq.com%2Fkeys) |
+| **DeepSeek** | `https://api.deepseek.com` | [platform.deepseek.com/api\_keys](https://www.google.com/search?q=https%3A%2F%2Fplatform.deepseek.com%2Fapi_keys) |
+| **OpenAI** | `https://api.openai.com/v1` | [platform.openai.com/api-keys](https://www.google.com/search?q=https%3A%2F%2Fplatform.openai.com%2Fapi-keys) |
 
-<details>
-<summary><b>Список встроенных инструментов агента (20)</b></summary>
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;Список встроенных инструментов агента (20)&lt;/b&gt;&lt;/summary&gt;
 
 <br>
 
@@ -93,7 +93,7 @@
 - **Память устройства:** `get_storage_summary`, `find_largest_files`, `find_junk_files`
 - **Система и сеть:** `clipboard_read`, `clipboard_write`, `run_shell_command`, `open_url`, `web_search`, `web_fetch`
 
-</details>
+&lt;/details&gt;
 
 ## Как устроен проект
 
@@ -103,8 +103,8 @@
 - `ui/components/markdown/` — модульный парсер и рендерер Markdown, подсветки кода, таблиц и LaTeX.
 - `data/` — Room (история, команды, чекпоинты задач), DataStore (`SettingsStore`), `SecureStore` и `SettingsBackupManager`.
 
-<details>
-<summary><b>Сборка из исходников и CI/CD</b></summary>
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;Сборка из исходников и CI/CD&lt;/b&gt;&lt;/summary&gt;
 
 <br>
 
@@ -126,10 +126,10 @@
   ```
 - **GitHub Actions:** на каждый пуш прогоняются проверка переводов, юнит- и Robolectric-тесты (350 `@Test`), `lintDebug` и сборка debug APK. Release собирается при настроенной среде `release-signing`; если для тега существует `docs/releases/v<version>.md`, CI публикует его как описание GitHub Release.
 
-</details>
+&lt;/details&gt;
 
 ---
 
-<p align="center">
-  Пакет приложения: <code>com.runner.ide</code> · Самостоятельное IDE-ответвление на базе <a href="https://github.com/ArddMobX/Runner">Runner</a> от <a href="https://github.com/ArddMobX">ArddMobX</a> · Лицензия <a href="LICENSE">MIT</a>
-</p>
+&lt;p align=&quot;center&quot;&gt;
+  Пакет приложения: &lt;code&gt;com.runner.ide&lt;/code&gt; · Самостоятельное IDE-ответвление на базе &lt;a href=&quot;https://github.com/ArddMobX/Runner&quot;&gt;Runner&lt;/a&gt; от &lt;a href=&quot;https://github.com/ArddMobX&quot;&gt;ArddMobX&lt;/a&gt; · Лицензия &lt;a href=&quot;LICENSE&quot;&gt;MIT&lt;/a&gt;
+&lt;/p&gt;
