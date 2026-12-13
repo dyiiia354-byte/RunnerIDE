@@ -31,17 +31,23 @@
 
 ## Интерфейс
 
-<p align="center">
-  <img src="docs/media/chat-agent.jpg" width="31%" alt="Чат с агентом, ход задачи и откат изменений">
-  &nbsp;
-  <img src="docs/media/editor-terminal.jpg" width="31%" alt="Редактор Sora Editor, терминал и кнопка Починить в AI">
-  &nbsp;
-  <img src="docs/media/webpreview-svg.png" width="31%" alt="Живой предпросмотр SVG и HTML в WebPreview">
-</p>
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/media/chat-agent.jpg" width="100%" alt="Чат с агентом, ход задачи и откат изменений"><br>
+      <sub>Ход задачи с откатом изменений в 1 клик</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/media/editor-terminal.jpg" width="100%" alt="Редактор Sora Editor, терминал и кнопка Починить в AI"><br>
+      <sub>Редактор Sora с терминалом и «Починить в AI»</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/media/webpreview-svg.png" width="100%" alt="Живой предпросмотр SVG и HTML в WebPreview"><br>
+      <sub>Живой WebPreview с консолью</sub>
+    </td>
+  </tr>
+</table>
 
-<p align="center">
-  <sub>Слева направо: ход задачи с откатом изменений в 1 клик · редактор Sora с терминалом и «Починить в AI» · живой WebPreview с консолью</sub>
-</p>
 
 ## Быстрый старт за 3 шага
 
