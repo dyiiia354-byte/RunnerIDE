@@ -220,7 +220,7 @@ class UiLayoutWidthRobolectricTest {
             RunnerTheme {
                 IdeBottomDock(
                     activePanel = IdeBottomPanel.TERMINAL,
-                    terminalMode = IdeTerminalMode.ANDROID_SH,
+                    terminalMode = IdeTerminalMode.SH,
                     terminalEntries = emptyList(),
                     terminalCwd = "/workspace",
                     isRunningCommand = false,
