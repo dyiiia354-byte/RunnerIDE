@@ -145,8 +145,10 @@ fun WorkspaceFolderBar(
 fun WorkspaceFolderSheet(
     workingDir: String,
     autoApprove: Boolean,
+    strictTaskScope: Boolean = false,
     onWorkingDirChange: (String) -> Unit,
     onAutoApproveChange: (Boolean) -> Unit,
+    onStrictTaskScopeChange: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -390,6 +392,52 @@ fun WorkspaceFolderSheet(
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onAutoApproveChange(it)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Жёсткий Scope задачи
+            Surface(
+                shape = RunnerShapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Строгий Scope задачи",
+                            fontSize = TypeScale.body,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Внутри выбранной папки меньше подтверждений, а любой выход за её пределы (файлы, поиск, shell) жёстко блокируется.",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    Switch(
+                        checked = strictTaskScope,
+                        enabled = workingDir.isNotBlank(),
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onStrictTaskScopeChange(it)
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.onPrimary,

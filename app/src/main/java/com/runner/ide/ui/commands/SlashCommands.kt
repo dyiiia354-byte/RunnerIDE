@@ -77,6 +77,12 @@ object SlashCommands {
             group = SlashCommandGroup.CHAT
         ),
         SlashCommand(
+            name = "incognito",
+            title = "Временный чат",
+            description = "Инкогнито-чат: без записи в БД и с автоудалением при выходе",
+            group = SlashCommandGroup.CHAT
+        ),
+        SlashCommand(
             name = "plan",
             title = "План",
             description = "Составить план перед выполнением",

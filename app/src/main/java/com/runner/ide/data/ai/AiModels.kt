@@ -107,6 +107,14 @@ class GenerationMetrics {
     @Volatile
     var completionTokens: Int? = null
 
+    /** Токены, записанные в кэш промпта (Anthropic cache_creation_input_tokens). */
+    @Volatile
+    var cacheCreationInputTokens: Int? = null
+
+    /** Токены, прочитанные из кэша промпта (Anthropic cache_read_input_tokens / OpenAI cached_tokens). */
+    @Volatile
+    var cacheReadInputTokens: Int? = null
+
     @Volatile
     var reasoningText: String = ""
 
@@ -127,6 +135,8 @@ class GenerationMetrics {
     fun reset() {
         promptTokens = null
         completionTokens = null
+        cacheCreationInputTokens = null
+        cacheReadInputTokens = null
         reasoningText = ""
         reasoningMillis = 0L
         finishReason = null

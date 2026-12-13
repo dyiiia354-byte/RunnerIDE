@@ -12,7 +12,8 @@ import org.json.JSONObject
 enum class ProviderKind {
     OPENAI_COMPATIBLE,
     GEMINI,
-    DEEPSEEK
+    DEEPSEEK,
+    ANTHROPIC
 }
 
 /**
@@ -51,8 +52,11 @@ data class Provider(
     val models: List<ModelInfo> = emptyList(),
     val selectedModel: String = ""
 ) {
-    /** Ключ задан — провайдера можно использовать. */
-    val isReady: Boolean get() = apiKey.isNotBlank() && baseUrl.isNotBlank()
+    /** Локальным серверам (Ollama, LM Studio, vLLM и LAN-адресам) API-ключ не обязателен. */
+    val requiresApiKey: Boolean get() = !isApiKeyOptional(baseUrl, id)
+
+    /** Провайдера можно использовать: задан адрес и (если нужен) ключ. */
+    val isReady: Boolean get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || !requiresApiKey)
 
     /** Модель, которая реально уйдёт в запрос (без технического префикса models/). */
     val activeModel: String get() = selectedModel.ifBlank { models.firstOrNull()?.id.orEmpty() }.removePrefix("models/")
@@ -61,13 +65,10 @@ data class Provider(
 
     /**
      * Тип провайдера: сначала по id пресета, потом по точному хосту Base URL.
-     *
-     * Имя в определении НЕ участвует: провайдер, названный «Gemini через прокси»,
-     * получал Google-специфичные подстановки (`thought_signature`) на чужом хосте.
-     * Гейт по имени — угадывание, а ошибка тут стоит лишних 400-х от провайдера.
-     * id пресета остаётся рабочим ориентиром: его пользователь не переименует.
      */
     val kind: ProviderKind get() = when {
+        id == "anthropic" || extractHost(baseUrl) == "api.anthropic.com" ||
+            baseUrl.trim().trimEnd('/').endsWith("/v1/messages") -> ProviderKind.ANTHROPIC
         id == "gemini" || extractHost(baseUrl) == "generativelanguage.googleapis.com" -> ProviderKind.GEMINI
         id == "deepseek" || extractHost(baseUrl) == "api.deepseek.com" -> ProviderKind.DEEPSEEK
         else -> ProviderKind.OPENAI_COMPATIBLE
@@ -476,278 +477,12 @@ class ProviderStore(context: Context) {
             return null
         }
 
-        /**
-         * Старые стартовые списки пресетов: по ним узнаём установки, где
-         * список моделей ни разу не обновляли. Ключ - id провайдера.
-         */
-        private val LEGACY_SEED_MODELS: Map<String, List<Set<String>>> = mapOf(
-            "tokenharbor" to listOf(
-                setOf("gpt-4o", "claude-3-5-sonnet", "gemini-2.0-flash", "deepseek-chat"),
-                setOf("gpt-5.4-nano", "claude-sonnet-4.5", "gemini-2.5-flash", "deepseek-v4-pro")
-            ),
-            "cleanapi" to listOf(
-                setOf("gpt-4o", "claude-3-5-sonnet", "gemini-2.0-flash"),
-                setOf("gpt-5.4-nano", "claude-sonnet-4.5", "gemini-2.5-flash")
-            ),
-            "abnibots" to listOf(
-                setOf("gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet"),
-                setOf("gpt-5.4-nano", "gpt-6-luna", "claude-sonnet-4.5")
-            ),
-            "proxyapi" to listOf(
-                setOf("gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022"),
-                setOf("gpt-5.4-nano", "gpt-6-luna", "claude-sonnet-4.5")
-            ),
-            "vsegpt" to listOf(
-                setOf("openai/gpt-4o", "anthropic/claude-3-5-sonnet"),
-                setOf("openai/gpt-5.4-nano", "anthropic/claude-sonnet-4.5")
-            ),
-            "together" to listOf(
-                setOf(
-                    "meta-llama/Llama-3.3-70B-Instruct-Turbo",
-                    "Qwen/Qwen2.5-72B-Instruct-Turbo"
-                ),
-                setOf(
-                    "meta-llama/Llama-4-Maverick-17B-128E-Instruct-Turbo",
-                    "Qwen/Qwen3.8-72B-Instruct-Turbo"
-                )
-            ),
-            "gemini" to listOf(
-                setOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro")
-            ),
-            "openai" to listOf(
-                setOf("gpt-5.4-nano", "gpt-6-luna", "gpt-6-astra")
-            ),
-            "openrouter" to listOf(
-                setOf(
-                    "qwen/qwen3.8-27b:free",
-                    "nvidia/nemotron-3.5-lightning:free",
-                    "deepseek/deepseek-v4.1-flash"
-                )
-            )
-        )
+        private val LEGACY_SEED_MODELS: Map<String, List<Set<String>>> get() = LEGACY_SEED_MODELS_MAP
 
-        /**
-         * Готовые пресеты провайдеров для быстрой настройки без ручного ввода Base URL и моделей.
-         */
-        val PRESETS: List<Provider> = listOf(
-            Provider(
-                id = "tokenharbor",
-                name = "Token Harbor",
-                baseUrl = "https://tokenharbor.ai/v1",
-                models = listOf(
-                    ModelInfo("deepseek-v4.1-flash"),
-                    ModelInfo("claude-sonnet-5.5"),
-                    ModelInfo("gemini-4-hydrogen"),
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("deepseek-v4-pro")
-                ),
-                selectedModel = "deepseek-v4.1-flash"
-            ),
-            Provider(
-                id = "cleanapi",
-                name = "Clean API",
-                baseUrl = "https://cleanapis.com/v1",
-                models = listOf(
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("claude-sonnet-5"),
-                    ModelInfo("gemini-3.6-flash"),
-                    ModelInfo("deepseek-v4-flash-0731")
-                ),
-                selectedModel = "gpt-5.6-luna"
-            ),
-            Provider(
-                id = "abnibots",
-                name = "AbniBots",
-                baseUrl = "https://api.abnibots.ru/v1",
-                models = listOf(
-                    ModelInfo("gpt-6-luna"),
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("claude-sonnet-5-5")
-                ),
-                selectedModel = "gpt-6-luna"
-            ),
-            Provider(
-                id = "proxyapi",
-                name = "ProxyAPI",
-                baseUrl = "https://api.proxyapi.ru/openai/v1",
-                models = listOf(
-                    ModelInfo("gpt-6-luna"),
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("claude-sonnet-5-5")
-                ),
-                selectedModel = "gpt-6-luna"
-            ),
-            Provider(
-                id = "vsegpt",
-                name = "VseGPT",
-                baseUrl = "https://api.vsegpt.ru/v1",
-                models = listOf(
-                    ModelInfo("openai/gpt-6-luna"),
-                    ModelInfo("anthropic/claude-sonnet-5.5-medium"),
-                    ModelInfo("deepseek/deepseek-v4.1-flash-1017-alt-lowcost")
-                ),
-                selectedModel = "openai/gpt-6-luna"
-            ),
-            Provider(
-                id = "together",
-                name = "Together AI",
-                baseUrl = "https://api.together.xyz/v1",
-                models = listOf(
-                    ModelInfo("zai-org/GLM-5.3-Flash"),
-                    ModelInfo("deepseek-ai/DeepSeek-V4.1-Flash-1017"),
-                    ModelInfo("Qwen/Qwen3.8-Flash")
-                ),
-                selectedModel = "zai-org/GLM-5.3-Flash"
-            ),
-            Provider(
-                id = "groq",
-                name = "Groq",
-                baseUrl = "https://api.groq.com/openai/v1",
-                models = listOf(
-                    ModelInfo("openai/gpt-oss-120b"),
-                    ModelInfo("openai/gpt-oss-20b"),
-                    ModelInfo("qwen/qwen3.8-27b")
-                ),
-                selectedModel = "openai/gpt-oss-120b"
-            ),
-            Provider(
-                id = "gemini",
-                name = "Gemini",
-                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-                models = listOf(
-                    ModelInfo("gemini-4-hydrogen"),
-                    ModelInfo("gemini-3.5-flash-lite"),
-                    ModelInfo("gemini-3.8-flash")
-                ),
-                selectedModel = "gemini-4-hydrogen"
-            ),
-            Provider(
-                id = "openrouter",
-                name = "OpenRouter",
-                baseUrl = "https://openrouter.ai/api/v1",
-                models = listOf(
-                    ModelInfo("nvidia/nemotron-3-ultra-550b-a55b:free"),
-                    ModelInfo("nvidia/nemotron-3.5-super-vl:free"),
-                    ModelInfo("nvidia/nemotron-3.5-lightning:free"),
-                    ModelInfo("deepseek/deepseek-v4.1-flash-1017")
-                ),
-                selectedModel = "nvidia/nemotron-3-ultra-550b-a55b:free"
-            ),
-            Provider(
-                id = "deepseek",
-                name = "DeepSeek",
-                baseUrl = "https://api.deepseek.com",
-                models = listOf(ModelInfo("deepseek-flash"), ModelInfo("deepseek-v4-pro")),
-                selectedModel = "deepseek-flash"
-            ),
-            Provider(
-                id = "openai",
-                name = "OpenAI",
-                baseUrl = "https://api.openai.com/v1",
-                models = listOf(
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("gpt-6-luna"),
-                    ModelInfo("gpt-5.6-terra"),
-                    ModelInfo("gpt-6.1-sol")
-                ),
-                selectedModel = "gpt-5.6-luna"
-            )
-        )
+        /** Готовые пресеты провайдеров (облачные, нативный Anthropic и локальные серверы). */
+        val PRESETS: List<Provider> get() = BUILTIN_PROVIDER_PRESETS
 
-        /**
-         * Стартовый набор. Модели здесь — только подсказка до первого
-         * «Обновить список»: настоящий список тянется из GET /models.
-         */
-        fun defaultProviders(): List<Provider> = listOf(
-            Provider(
-                id = "groq",
-                name = "Groq",
-                baseUrl = "https://api.groq.com/openai/v1",
-                models = listOf(
-                    ModelInfo("openai/gpt-oss-120b"),
-                    ModelInfo("openai/gpt-oss-20b"),
-                    ModelInfo("qwen/qwen3.8-27b")
-                ),
-                selectedModel = "openai/gpt-oss-120b"
-            ),
-            Provider(
-                id = "gemini",
-                name = "Gemini",
-                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-                models = listOf(
-                    ModelInfo("gemini-4-hydrogen"),
-                    ModelInfo("gemini-3.5-flash-lite"),
-                    ModelInfo("gemini-3.8-flash")
-                ),
-                selectedModel = "gemini-4-hydrogen"
-            ),
-            Provider(
-                id = "openrouter",
-                name = "OpenRouter",
-                baseUrl = "https://openrouter.ai/api/v1",
-                models = listOf(
-                    ModelInfo("nvidia/nemotron-3-ultra-550b-a55b:free"),
-                    ModelInfo("nvidia/nemotron-3.5-super-vl:free"),
-                    ModelInfo("nvidia/nemotron-3.5-lightning:free"),
-                    ModelInfo("deepseek/deepseek-v4.1-flash-1017")
-                ),
-                selectedModel = "nvidia/nemotron-3-ultra-550b-a55b:free"
-            ),
-            Provider(
-                id = "deepseek",
-                name = "DeepSeek",
-                baseUrl = "https://api.deepseek.com",
-                models = listOf(ModelInfo("deepseek-flash"), ModelInfo("deepseek-v4-pro")),
-                selectedModel = "deepseek-flash"
-            ),
-            Provider(
-                id = "openai",
-                name = "OpenAI",
-                baseUrl = "https://api.openai.com/v1",
-                models = listOf(
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("gpt-6-luna"),
-                    ModelInfo("gpt-5.6-terra"),
-                    ModelInfo("gpt-6.1-sol")
-                ),
-                selectedModel = "gpt-5.6-luna"
-            ),
-            Provider(
-                id = "tokenharbor",
-                name = "Token Harbor",
-                baseUrl = "https://tokenharbor.ai/v1",
-                models = listOf(
-                    ModelInfo("deepseek-v4.1-flash"),
-                    ModelInfo("claude-sonnet-5.5"),
-                    ModelInfo("gemini-4-hydrogen"),
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("deepseek-v4-pro")
-                ),
-                selectedModel = "deepseek-v4.1-flash"
-            ),
-            Provider(
-                id = "cleanapi",
-                name = "Clean API",
-                baseUrl = "https://cleanapis.com/v1",
-                models = listOf(
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("claude-sonnet-5"),
-                    ModelInfo("gemini-3.6-flash"),
-                    ModelInfo("deepseek-v4-flash-0731")
-                ),
-                selectedModel = "gpt-5.6-luna"
-            ),
-            Provider(
-                id = "abnibots",
-                name = "AbniBots",
-                baseUrl = "https://api.abnibots.ru/v1",
-                models = listOf(
-                    ModelInfo("gpt-6-luna"),
-                    ModelInfo("gpt-5.6-luna"),
-                    ModelInfo("claude-sonnet-5-5")
-                ),
-                selectedModel = "gpt-6-luna"
-            )
-        )
+        /** Стартовый набор провайдеров. */
+        fun defaultProviders(): List<Provider> = buildDefaultSeedProviders()
     }
 }

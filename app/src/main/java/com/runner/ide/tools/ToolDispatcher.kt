@@ -34,6 +34,14 @@ object ToolDispatcher {
     @Volatile
     var defaultWorkingDir: String = ""
 
+    /** Строгий Scope задачи: жёстко запрещает любые операции за пределами [defaultWorkingDir]. */
+    @Volatile
+    var strictTaskScope: Boolean = false
+
+    /** Активен ли временный (инкогнито) чат: запрещает запись в постоянную память. */
+    @Volatile
+    var incognitoModeActive: Boolean = false
+
     internal val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "bmp")
     internal val docExtensions = setOf("pdf", "doc", "docx", "txt", "rtf", "xls", "xlsx", "ppt", "pptx", "epub", "csv", "json", "md")
     internal val archiveExtensions = setOf("zip", "rar", "7z", "tar", "gz", "bz2")
@@ -98,7 +106,9 @@ object ToolDispatcher {
         "read_file_range",
         "clipboard_read",
         "web_search",
-        "web_fetch"
+        "web_fetch",
+        "mcp_read_resource",
+        "mcp_get_prompt"
     )
 
     /**
@@ -135,7 +145,11 @@ object ToolDispatcher {
         "use_skill",
         "ask_user",
         "memory_read",
-        "memory_save"
+        "memory_save",
+        "mcp_list_resources",
+        "mcp_read_resource",
+        "mcp_list_prompts",
+        "mcp_get_prompt"
     )
 
     /**
@@ -264,7 +278,11 @@ object ToolDispatcher {
         "web_fetch",
         "clipboard_read",
         "use_skill",
-        "memory_read"
+        "memory_read",
+        "mcp_list_resources",
+        "mcp_read_resource",
+        "mcp_list_prompts",
+        "mcp_get_prompt"
     )
 
 
@@ -299,6 +317,15 @@ object ToolDispatcher {
         }
 
         val rawOutput = try {
+            if (strictTaskScope && defaultWorkingDir.isNotBlank()) {
+                val scopeCheck = TaskScopeGuard.evaluate(cleanToolName, argumentsJson, defaultWorkingDir)
+                if (scopeCheck is TaskScopeDecision.DeniedOutsideScope) {
+                    return@withContext scopeCheck.message
+                }
+            }
+            if (incognitoModeActive && cleanToolName == "memory_save") {
+                return@withContext "В режиме временного чата (Инкогнито) сохранение фактов в постоянную память отключено."
+            }
             when (cleanToolName) {
                 // Storage aggregators
                 "get_storage_summary" -> getStorageSummary()
@@ -509,6 +536,10 @@ object ToolDispatcher {
                 "ask_user" -> IdeTools.askUser(args)
                 "memory_save" -> IdeTools.memorySave(context, args)
                 "memory_read" -> IdeTools.memoryRead(context, args)
+                "mcp_list_resources" -> IdeTools.mcpListResources(context, args)
+                "mcp_read_resource" -> IdeTools.mcpReadResource(context, args)
+                "mcp_list_prompts" -> IdeTools.mcpListPrompts(context, args)
+                "mcp_get_prompt" -> IdeTools.mcpGetPrompt(context, args)
                 else -> IdeTools.callMcpOrUnknown(context, cleanToolName, argumentsJson)
             }
         } catch (e: Exception) {

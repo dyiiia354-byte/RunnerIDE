@@ -116,6 +116,59 @@ object IdeTools {
         }
     }
 
+    suspend fun mcpListResources(context: Context, args: JSONObject): String {
+        val filter = args.optString("server", "").trim()
+        if (McpClient.getCachedResources().isEmpty()) {
+            runCatching { McpClient.refreshAllEnabledServers(context) }
+        }
+        val items = McpClient.getCachedResources().filter {
+            filter.isEmpty() || it.serverSlug.equals(filter, true) || it.serverName.equals(filter, true)
+        }
+        if (items.isEmpty()) {
+            return "Доступные MCP-ресурсы не найдены (проверьте подключение MCP-серверов в настройках)."
+        }
+        return "Доступные MCP-ресурсы (${items.size}):\n" + items.joinToString("\n") { r ->
+            val mimePart = if (r.mimeType.isNotBlank()) " [${r.mimeType}]" else ""
+            val descPart = if (r.description.isNotBlank()) " — ${r.description}" else ""
+            "- [${r.serverSlug}] ${r.uri} (${r.name})$mimePart$descPart"
+        }
+    }
+
+    suspend fun mcpReadResource(context: Context, args: JSONObject): String {
+        val uri = args.optString("uri", "").trim()
+        val server = args.optString("server", "").trim()
+        return McpClient.readResource(context, uri = uri, serverFilter = server)
+    }
+
+    suspend fun mcpListPrompts(context: Context, args: JSONObject): String {
+        val filter = args.optString("server", "").trim()
+        if (McpClient.getCachedPrompts().isEmpty()) {
+            runCatching { McpClient.refreshAllEnabledServers(context) }
+        }
+        val items = McpClient.getCachedPrompts().filter {
+            filter.isEmpty() || it.serverSlug.equals(filter, true) || it.serverName.equals(filter, true)
+        }
+        if (items.isEmpty()) {
+            return "Доступные MCP-промпты не найдены (серверы не объявили prompts/list)."
+        }
+        return "Доступные MCP-промпты (${items.size}):\n" + items.joinToString("\n") { p ->
+            val argsList = if (p.arguments.isEmpty()) "" else {
+                " · args: " + p.arguments.joinToString(", ") { a ->
+                    if (a.required) "${a.name}*" else a.name
+                }
+            }
+            val descPart = if (p.description.isNotBlank()) " — ${p.description}" else ""
+            "- [${p.serverSlug}] ${p.name}$argsList$descPart"
+        }
+    }
+
+    suspend fun mcpGetPrompt(context: Context, args: JSONObject): String {
+        val name = args.optString("name", "").trim()
+        val server = args.optString("server", "").trim()
+        val promptArgs = args.optJSONObject("arguments") ?: JSONObject()
+        return McpClient.getPrompt(context, promptName = name, argumentsObj = promptArgs, serverFilter = server)
+    }
+
     suspend fun callMcpOrUnknown(context: Context, toolName: String, argumentsJson: String): String {
         return if (McpClient.isMcpToolName(toolName)) {
             McpClient.callTool(context, toolName, argumentsJson)

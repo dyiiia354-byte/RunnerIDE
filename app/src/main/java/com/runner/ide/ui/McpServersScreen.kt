@@ -45,14 +45,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.runner.ide.tools.McpClient
 import com.runner.ide.tools.McpServerConfig
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.theme.RunnerShapes
+import com.runner.ide.ui.theme.StatusSuccess
 import com.runner.ide.ui.theme.TypeScale
 
 /**
- * Экран управления внешними MCP-серверами (Model Context Protocol, HTTP/SSE JSON-RPC 2.0).
- * Все импортированные инструменты помечаются как внешние/недоверенные и требуют подтверждения.
+ * Экран управления внешними MCP-серверами (Streamable HTTP `2025-03-26` / SSE JSON-RPC 2.0):
+ * сессии `Mcp-Session-Id`, кастомные заголовки (Cloudflare Access / прокси),
+ * импорт инструментов (`tools`), ресурсов (`resources`) и промптов (`prompts`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +68,11 @@ fun McpServersScreen(viewModel: MainViewModel) {
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     var deleteTarget by remember { mutableStateOf<McpServerConfig?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
+    var syncEpoch by remember { mutableStateOf(0) }
+
+    val cachedTools = remember(toolsCount, syncEpoch, servers) { McpClient.getCachedTools() }
+    val cachedResources = remember(toolsCount, syncEpoch, servers) { McpClient.getCachedResources() }
+    val cachedPrompts = remember(toolsCount, syncEpoch, servers) { McpClient.getCachedPrompts() }
 
     LaunchedEffect(Unit) {
         viewModel.refreshMcpServers()
@@ -78,7 +86,8 @@ fun McpServersScreen(viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Подключайте внешние MCP-серверы (HTTP / SSE JSON-RPC). Их инструменты автоматически импортируются в ToolDispatcher с маркировкой [Внешний MCP] и требуют подтверждения.",
+            text = "Протокол MCP ${McpClient.PROTOCOL_VERSION} (Streamable HTTP с Mcp-Session-Id + SSE). " +
+                "Поддерживаются tools, resources, prompts и кастомные HTTP-заголовки (Cloudflare Access / прокси).",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = TypeScale.label,
             lineHeight = 18.sp
@@ -104,10 +113,13 @@ fun McpServersScreen(viewModel: MainViewModel) {
                     isSyncing = true
                     viewModel.syncMcpTools { count, err ->
                         isSyncing = false
+                        syncEpoch++
+                        val resCount = McpClient.getCachedResources().size
+                        val prmCount = McpClient.getCachedPrompts().size
                         val msg = if (err != null) {
-                            "Синхронизация завершена с ошибкой: $err (инструментов: $count)"
+                            "Синхронизация с ошибкой: $err (tools: $count)"
                         } else {
-                            "Импортировано MCP-инструментов: $count"
+                            "MCP синхронизирован: tools=$count, resources=$resCount, prompts=$prmCount"
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
@@ -117,7 +129,10 @@ fun McpServersScreen(viewModel: MainViewModel) {
             ) {
                 Icon(RunnerIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isSyncing) "Обновляю…" else "Инструменты ($toolsCount)")
+                Text(
+                    if (isSyncing) "Обновляю…"
+                    else "Синхр. ($toolsCount / ${cachedResources.size} / ${cachedPrompts.size})"
+                )
             }
         }
 
@@ -147,7 +162,7 @@ fun McpServersScreen(viewModel: MainViewModel) {
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Добавьте URL внешнего HTTP/SSE MCP-сервера, чтобы расширить возможности агента.",
+                        text = "Добавьте URL внешнего Streamable HTTP / SSE MCP-сервера, чтобы подключить инструменты, ресурсы и промпты.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = TypeScale.caption,
                         lineHeight = 16.sp
@@ -156,6 +171,13 @@ fun McpServersScreen(viewModel: MainViewModel) {
             }
         } else {
             servers.forEach { server ->
+                val serverTools = cachedTools.filter { it.serverId == server.id }
+                val serverResources = cachedResources.filter { it.serverId == server.id }
+                val serverPrompts = cachedPrompts.filter { it.serverId == server.id }
+                val sessionId = remember(server.id, syncEpoch, toolsCount) {
+                    McpClient.getSessionId(server.id)
+                }
+
                 Surface(
                     shape = RunnerShapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -183,18 +205,25 @@ fun McpServersScreen(viewModel: MainViewModel) {
                             Switch(
                                 checked = server.enabled,
                                 onCheckedChange = { enabled ->
-                                    viewModel.saveMcpServer(server.copy(enabled = enabled), authToken = null)
+                                    viewModel.saveMcpServer(server.copy(enabled = enabled), authToken = null, customHeaders = null)
                                 }
                             )
                         }
+
+                        val badges = buildList {
+                            add(if (server.hasAuthToken) "Bearer Keystore" else "Без токена")
+                            if (server.hasCustomHeaders) add("Кастомные заголовки")
+                            if (!sessionId.isNullOrBlank()) add("Session активна")
+                        }.joinToString(" · ")
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (server.hasAuthToken) "Bearer-токен в Keystore" else "Без токена",
-                                color = MaterialTheme.colorScheme.outline,
+                                text = badges,
+                                color = if (!sessionId.isNullOrBlank()) StatusSuccess else MaterialTheme.colorScheme.outline,
                                 fontSize = 11.sp
                             )
                             Row {
@@ -225,6 +254,16 @@ fun McpServersScreen(viewModel: MainViewModel) {
                                 }
                             }
                         }
+
+                        if (serverTools.isNotEmpty() || serverResources.isNotEmpty() || serverPrompts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tools: ${serverTools.size} · Resources: ${serverResources.size} · Prompts: ${serverPrompts.size}",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -236,6 +275,12 @@ fun McpServersScreen(viewModel: MainViewModel) {
         var name by remember(editing) { mutableStateOf(editing?.name.orEmpty()) }
         var url by remember(editing) { mutableStateOf(editing?.url.orEmpty()) }
         var token by remember(editing) { mutableStateOf("") }
+        var customHeaders by remember(editing) {
+            mutableStateOf(
+                editing?.let { McpClient.getCustomHeadersRaw(context, it.id) }.orEmpty()
+            )
+        }
+        var headersTouched by remember(editing) { mutableStateOf(false) }
 
         ModalBottomSheet(
             onDismissRequest = {
@@ -247,6 +292,7 @@ fun McpServersScreen(viewModel: MainViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -268,7 +314,7 @@ fun McpServersScreen(viewModel: MainViewModel) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("URL (HTTP / SSE)") },
+                    label = { Text("URL (Streamable HTTP / SSE)") },
                     placeholder = { Text("https://example.com/mcp") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -282,6 +328,25 @@ fun McpServersScreen(viewModel: MainViewModel) {
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customHeaders,
+                    onValueChange = {
+                        customHeaders = it
+                        headersTouched = true
+                    },
+                    label = { Text("Кастомные HTTP-заголовки (Cloudflare Access / прокси)") },
+                    placeholder = {
+                        Text("CF-Access-Client-Id: ...\nCF-Access-Client-Secret: ...")
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Заголовки и токен шифруются через Android Keystore (AES-256-GCM).",
+                    color = MaterialTheme.colorScheme.outline,
+                    fontSize = TypeScale.caption
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -299,7 +364,11 @@ fun McpServersScreen(viewModel: MainViewModel) {
                                 name = name.trim(),
                                 url = url.trim()
                             )
-                            viewModel.saveMcpServer(cfg, authToken = token.takeIf { it.isNotBlank() })
+                            viewModel.saveMcpServer(
+                                config = cfg,
+                                authToken = token.takeIf { it.isNotBlank() },
+                                customHeaders = if (headersTouched || editing == null) customHeaders else null
+                            )
                             showEditor = false
                             editing = null
                             Toast.makeText(context, "MCP-сервер сохранён", Toast.LENGTH_SHORT).show()
@@ -315,7 +384,7 @@ fun McpServersScreen(viewModel: MainViewModel) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Удалить MCP-сервер?") },
-            text = { Text("Сервер «${server.name}» и его токен будут удалены.") },
+            text = { Text("Сервер «${server.name}», его токен и заголовки будут удалены.") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteMcpServer(server.id)

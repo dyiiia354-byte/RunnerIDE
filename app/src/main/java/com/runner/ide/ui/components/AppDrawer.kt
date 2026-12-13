@@ -119,6 +119,7 @@ fun AppDrawerContent(
     snippets: Map<String, String> = emptyMap(),
     onQueryChange: (String) -> Unit,
     onNewChat: () -> Unit,
+    onNewIncognitoChat: () -> Unit = {},
     onOpenSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
@@ -153,6 +154,14 @@ fun AppDrawerContent(
         )
 
         NewChatButton(onClick = onNewChat)
+        androidx.compose.material3.TextButton(
+            onClick = onNewIncognitoChat,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        ) {
+            Icon(RunnerIcons.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Временный чат (Инкогнито)", fontSize = TypeScale.label)
+        }
 
         SlimSearchBar(
             query = query,

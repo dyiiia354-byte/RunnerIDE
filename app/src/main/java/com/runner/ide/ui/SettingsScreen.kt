@@ -181,6 +181,9 @@ internal sealed interface SettingsRoute {
 
     /** Журнал shell-команд: выполненные и отклонённые. */
     data object ShellLog : SettingsRoute
+
+    /** Панель приватности и инспектор сырых HTTP-запросов. */
+    data object PrivacyInspector : SettingsRoute
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -233,6 +236,7 @@ fun SettingsScreen(
         SettingsRoute.About -> "О приложении"
         SettingsRoute.Trash -> "Корзина"
         SettingsRoute.ShellLog -> "Журнал команд"
+        SettingsRoute.PrivacyInspector -> "Приватность и инспектор"
     }
 
     val backInteractionSource = remember { MutableInteractionSource() }
@@ -350,6 +354,8 @@ fun SettingsScreen(
                     SettingsRoute.Trash -> TrashListScreen(viewModel)
 
                     SettingsRoute.ShellLog -> ShellLogScreen()
+
+                    SettingsRoute.PrivacyInspector -> PrivacyInspectorScreen(viewModel)
                 }
             }
         }

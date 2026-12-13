@@ -51,7 +51,8 @@ internal fun OpenAIClient.executeStreaming(
     metrics: GenerationMetrics?,
     stallTimeoutMs: Long,
     sentOptionalParams: Set<String>,
-    rateLimitBaseHost: String?
+    rateLimitBaseHost: String?,
+    inspectorMeta: InspectorCallMeta? = null
 ): AIResponseResult {
     val watchdog = StreamWatchdog(stallTimeoutMs)
     val emitted = AtomicBoolean(false)
@@ -66,7 +67,8 @@ internal fun OpenAIClient.executeStreaming(
             watchdog = watchdog,
             emitted = emitted,
             sentOptionalParams = sentOptionalParams,
-            rateLimitBaseHost = rateLimitBaseHost
+            rateLimitBaseHost = rateLimitBaseHost,
+            inspectorMeta = inspectorMeta
         )
         if (watchdog.stalled) {
             CrashReportManager.log(
@@ -106,16 +108,46 @@ internal fun OpenAIClient.executeStreamingInner(
     watchdog: StreamWatchdog,
     emitted: AtomicBoolean,
     sentOptionalParams: Set<String>,
-    rateLimitBaseHost: String?
+    rateLimitBaseHost: String?,
+    inspectorMeta: InspectorCallMeta? = null
 ): AIResponseResult {
     val content = StringBuilder()
     val rawReasoningContent = StringBuilder()
     val toolCallSlots = sortedMapOf<Int, ToolCallAccumulator>()
+    val startedAt = System.currentTimeMillis()
+    val rawTranscript = StringBuilder()
+    var statusCode: Int? = null
+    var respHeaders: Map<String, String> = emptyMap()
+
+    fun recordInspect(rawBodyOverride: String? = null) {
+        if (inspectorMeta == null) return
+        PrivacyAuditStore.recordExchange(
+            providerName = inspectorMeta.providerName,
+            modelName = inspectorMeta.modelName,
+            protocol = "OpenAI Compatible",
+            method = inspectorMeta.method,
+            url = inspectorMeta.url,
+            requestHeaders = inspectorMeta.requestHeaders,
+            requestBody = inspectorMeta.requestBody,
+            statusCode = statusCode,
+            durationMs = System.currentTimeMillis() - startedAt,
+            responseHeaders = respHeaders,
+            rawResponse = rawBodyOverride ?: rawTranscript.toString(),
+            explicitSecrets = inspectorMeta.explicitSecrets,
+            promptTokens = metrics?.promptTokens,
+            completionTokens = metrics?.completionTokens,
+            cacheReadTokens = metrics?.cacheReadInputTokens,
+            cacheWriteTokens = metrics?.cacheCreationInputTokens
+        )
+    }
 
     call.execute().use { response ->
+        statusCode = response.code
+        respHeaders = response.headers.toMultimap().mapValues { it.value.joinToString(", ") }
         captureRateLimits(response, rateLimitBaseHost)
         if (!response.isSuccessful) {
             val errorBody = response.body?.string().orEmpty()
+            recordInspect(errorBody)
             return withEmitted(
                 httpError(response.code, errorBody, call, sentOptionalParams),
                 emitted.get()
@@ -123,20 +155,22 @@ internal fun OpenAIClient.executeStreamingInner(
         }
 
         val responseBody = response.body
-            ?: return AIResponseResult.Error("Пустой ответ от сервера.")
+            ?: return AIResponseResult.Error("Пустой ответ от сервера.").also { recordInspect("") }
 
         // Если прокси/провайдер проигнорировал stream=true и вернул обычный JSON (HTTP 200),
         // разбираем его напрямую, вместо того чтобы молча получить «пустой ответ».
         val contentType = response.header("Content-Type").orEmpty().lowercase()
         if (contentType.contains("json") && !contentType.contains("text/event-stream")) {
             val jsonText = responseBody.string()
-            return parseBlockingJson(
+            val parsed = parseBlockingJson(
                 responseBody = jsonText,
                 signatureFallback = signatureFallback,
                 metrics = metrics,
                 listener = listener,
                 emitted = emitted
             )
+            recordInspect(jsonText)
+            return parsed
         }
 
         val source = responseBody.source()
@@ -168,6 +202,8 @@ internal fun OpenAIClient.executeStreamingInner(
                 if (completion > 0) {
                     metrics.completionTokens = completion
                 }
+                val cached = usage.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", 0) ?: 0
+                if (cached > 0) metrics.cacheReadInputTokens = cached
             }
             if (usage != null) watchdog.touch()
 
@@ -289,6 +325,9 @@ internal fun OpenAIClient.executeStreamingInner(
 
         while (true) {
             val line = source.readUtf8Line() ?: break
+            if (rawTranscript.length < 36_000) {
+                rawTranscript.append(line).append('\n')
+            }
             if (line.isEmpty()) {
                 flushEventData()?.let { return it }
                 continue
@@ -330,18 +369,21 @@ internal fun OpenAIClient.executeStreamingInner(
         if (!sawSseData && nonSseBuffer.isNotBlank()) {
             val raw = nonSseBuffer.toString().trim()
             if (raw.startsWith("{")) {
-                return parseBlockingJson(
+                val parsed = parseBlockingJson(
                     responseBody = raw,
                     signatureFallback = signatureFallback,
                     metrics = metrics,
                     listener = listener,
                     emitted = emitted
                 )
+                recordInspect(raw)
+                return parsed
             }
         }
     }
 
     metrics?.finish()
+    recordInspect()
 
     if (toolCallSlots.isEmpty()) {
         val text = content.toString()
@@ -372,21 +414,61 @@ internal fun OpenAIClient.executeBlocking(
     signatureFallback: Boolean,
     metrics: GenerationMetrics?,
     sentOptionalParams: Set<String>,
-    rateLimitBaseHost: String?
+    rateLimitBaseHost: String?,
+    inspectorMeta: InspectorCallMeta? = null
 ): AIResponseResult {
+    val startedAt = System.currentTimeMillis()
     call.execute().use { response ->
         captureRateLimits(response, rateLimitBaseHost)
         val responseBody = response.body?.string().orEmpty()
+        val respHeaders = response.headers.toMultimap().mapValues { it.value.joinToString(", ") }
         if (!response.isSuccessful) {
+            inspectorMeta?.let { meta ->
+                PrivacyAuditStore.recordExchange(
+                    providerName = meta.providerName,
+                    modelName = meta.modelName,
+                    protocol = "OpenAI Compatible",
+                    method = meta.method,
+                    url = meta.url,
+                    requestHeaders = meta.requestHeaders,
+                    requestBody = meta.requestBody,
+                    statusCode = response.code,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                    responseHeaders = respHeaders,
+                    rawResponse = responseBody,
+                    explicitSecrets = meta.explicitSecrets
+                )
+            }
             return httpError(response.code, responseBody, call, sentOptionalParams)
         }
-        return parseBlockingJson(
+        val parsed = parseBlockingJson(
             responseBody = responseBody,
             signatureFallback = signatureFallback,
             metrics = metrics,
             listener = null,
             emitted = null
         )
+        inspectorMeta?.let { meta ->
+            PrivacyAuditStore.recordExchange(
+                providerName = meta.providerName,
+                modelName = meta.modelName,
+                protocol = "OpenAI Compatible",
+                method = meta.method,
+                url = meta.url,
+                requestHeaders = meta.requestHeaders,
+                requestBody = meta.requestBody,
+                statusCode = response.code,
+                durationMs = System.currentTimeMillis() - startedAt,
+                responseHeaders = respHeaders,
+                rawResponse = responseBody,
+                explicitSecrets = meta.explicitSecrets,
+                promptTokens = metrics?.promptTokens,
+                completionTokens = metrics?.completionTokens,
+                cacheReadTokens = metrics?.cacheReadInputTokens,
+                cacheWriteTokens = metrics?.cacheCreationInputTokens
+            )
+        }
+        return parsed
     }
 }
 

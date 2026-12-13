@@ -24,11 +24,14 @@ class ChatRepository(private val dao: ChatDao) {
     suspend fun findMessageMatches(query: String): List<MessageMatch> =
         if (query.isBlank()) emptyList() else dao.findMessageMatches(escapeLike(query.trim()))
 
-    suspend fun loadMessages(sessionId: String): List<MessageEntity> = dao.loadMessages(sessionId)
+    suspend fun loadMessages(sessionId: String): List<MessageEntity> =
+        if (isIncognitoSessionId(sessionId)) emptyList() else dao.loadMessages(sessionId)
 
-    suspend fun getSession(sessionId: String): SessionEntity? = dao.getSession(sessionId)
+    suspend fun getSession(sessionId: String): SessionEntity? =
+        if (isIncognitoSessionId(sessionId)) null else dao.getSession(sessionId)
 
     suspend fun updateContext(sessionId: String, contextJson: String) {
+        if (isIncognitoSessionId(sessionId)) return
         dao.updateContext(sessionId, contextJson)
     }
 
@@ -47,26 +50,32 @@ class ChatRepository(private val dao: ChatDao) {
     }
 
     suspend fun saveMessage(message: MessageEntity) {
+        if (isIncognitoSessionId(message.sessionId)) return
         dao.saveMessageAndTouch(message, System.currentTimeMillis())
     }
 
     suspend fun renameSession(sessionId: String, title: String) {
+        if (isIncognitoSessionId(sessionId)) return
         dao.updateSessionTitle(sessionId, title.take(MAX_TITLE_LENGTH), System.currentTimeMillis())
     }
 
     suspend fun setSessionPinned(sessionId: String, pinned: Boolean) {
+        if (isIncognitoSessionId(sessionId)) return
         dao.setSessionPinned(sessionId, pinned)
     }
 
     suspend fun updateSessionModel(sessionId: String, model: String) {
+        if (isIncognitoSessionId(sessionId)) return
         dao.updateLastModel(sessionId, model)
     }
 
     suspend fun updateCompactSummary(sessionId: String, summary: String?) {
+        if (isIncognitoSessionId(sessionId)) return
         dao.updateCompactSummary(sessionId, summary)
     }
 
     suspend fun deleteSession(sessionId: String) {
+        if (isIncognitoSessionId(sessionId)) return
         // Сначала атомарно удаляем сессию и сообщения в БД, потом чистим файлы кэша:
         // если транзакция не прошла, живые файлы не пострадают.
         val removed = dao.deleteSessionReturningMessages(sessionId)
@@ -77,6 +86,7 @@ class ChatRepository(private val dao: ChatDao) {
 
     /** Убирает всё, что появилось в сессии после указанного момента, и чистит кэш удалённых вложений. */
     suspend fun deleteMessagesAfter(sessionId: String, timestamp: Long) {
+        if (isIncognitoSessionId(sessionId)) return
         val removed = dao.deleteMessagesAfterReturning(sessionId, timestamp)
         if (removed.isNotEmpty()) {
             cleanupMessageFiles(removed)
@@ -405,6 +415,11 @@ class ChatRepository(private val dao: ChatDao) {
          * приходить уже с обратным слешем. Порядок замен важен: сначала
          * экранируется сам обратный слеш, иначе он заэкранирует экранирующие.
          */
+        const val INCOGNITO_SESSION_PREFIX = "incognito_"
+
+        fun isIncognitoSessionId(sessionId: String?): Boolean =
+            sessionId?.startsWith(INCOGNITO_SESSION_PREFIX) == true
+
         fun escapeLike(raw: String): String = raw
             .replace("\\", "\\\\")
             .replace("%", "\\%")

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.data.ProviderStore
+import com.runner.ide.data.isApiKeyOptional
 import com.runner.ide.ui.components.BrandLogoOrMonogram
 import com.runner.ide.ui.components.ProviderLogos
 import com.runner.ide.ui.theme.StatusSuccess
@@ -281,6 +282,7 @@ fun ProviderEditScreen(
                             provider.id.contains("openrouter", ignoreCase = true) -> "sk-or-…"
                             provider.id.contains("groq", ignoreCase = true) -> "gsk_…"
                             provider.id.contains("openai", ignoreCase = true) -> "sk-…"
+                            isApiKeyOptional(baseUrl, provider.id) -> "Не требуется для локального сервера"
                             else -> "Введите API-ключ…"
                         }
                         Text(keyPlaceholder, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TypeScale.label)
@@ -328,7 +330,7 @@ fun ProviderEditScreen(
                             status.value = "Сохранено"
                             // Подгружаем список моделей только после явного сохранения пары URL+ключ,
                             // чтобы при вводе нового ключа он не уходил на старый Base URL.
-                            if (cleanUrl.isNotBlank() && cleanKey.isNotBlank()) {
+                            if (cleanUrl.isNotBlank() && (cleanKey.isNotBlank() || isApiKeyOptional(cleanUrl, provider.id))) {
                                 viewModel.fetchModels(provider.id, cleanUrl, cleanKey) { status.value = it }
                             }
                         },

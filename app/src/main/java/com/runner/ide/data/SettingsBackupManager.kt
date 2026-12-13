@@ -433,6 +433,7 @@ object SettingsBackupManager {
         put("keepScreenOnWhileRunning", s.keepScreenOnWhileRunning)
         put("defaultWorkingDir", s.defaultWorkingDir)
         put("autoApproveInWorkingDir", s.autoApproveInWorkingDir)
+        put("strictTaskScope", s.strictTaskScope)
         put("sendOnEnter", s.sendOnEnter)
         put("notifyOnCompletion", s.notifyOnCompletion)
         put("secureScreenMode", s.secureScreenMode)
@@ -533,6 +534,7 @@ object SettingsBackupManager {
             keepScreenOnWhileRunning = o.optBoolean("keepScreenOnWhileRunning", d.keepScreenOnWhileRunning),
             defaultWorkingDir = o.optString("defaultWorkingDir", d.defaultWorkingDir),
             autoApproveInWorkingDir = o.optBoolean("autoApproveInWorkingDir", d.autoApproveInWorkingDir),
+            strictTaskScope = o.optBoolean("strictTaskScope", d.strictTaskScope),
             sendOnEnter = o.optBoolean("sendOnEnter", d.sendOnEnter),
             notifyOnCompletion = o.optBoolean("notifyOnCompletion", d.notifyOnCompletion),
             secureScreenMode = o.optBoolean("secureScreenMode", d.secureScreenMode),

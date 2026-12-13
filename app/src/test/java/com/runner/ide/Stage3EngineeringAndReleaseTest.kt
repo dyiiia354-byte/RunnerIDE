@@ -95,7 +95,27 @@ class Stage3EngineeringAndReleaseTest {
             "app/src/main/java/com/runner/ide/ui/ChatBottomComposer.kt",
             // Stage 3.2 & 3.3 new modules
             "app/src/main/java/com/runner/ide/data/SettingsBackupManager.kt",
-            "app/src/main/java/com/runner/ide/util/LocaleHelper.kt"
+            "app/src/main/java/com/runner/ide/util/LocaleHelper.kt",
+            // Stage 4 remaining monoliths split (<= 800 lines)
+            "app/src/main/java/com/runner/ide/ui/AgentTurnTimeline.kt",
+            "app/src/main/java/com/runner/ide/ui/AgentTurnTimelineFormatting.kt",
+            "app/src/main/java/com/runner/ide/ui/AgentTurnActionRunBlock.kt",
+            "app/src/main/java/com/runner/ide/ui/components/WebPreview.kt",
+            "app/src/main/java/com/runner/ide/ui/components/WebPreviewModelsAndHelpers.kt",
+            "app/src/main/java/com/runner/ide/ui/components/WebPreviewConsolePanel.kt",
+            "app/src/main/java/com/runner/ide/ui/ide/IdeScreen.kt",
+            "app/src/main/java/com/runner/ide/ui/ide/IdeScreenChrome.kt",
+            "app/src/main/java/com/runner/ide/ui/ide/IdeScreenDialogs.kt",
+            "app/src/main/java/com/runner/ide/tools/TrashStore.kt",
+            "app/src/main/java/com/runner/ide/tools/TrashStoreRestore.kt",
+            "app/src/main/java/com/runner/ide/tools/TrashStoreManifestAndIo.kt",
+            "app/src/main/java/com/runner/ide/ui/components/ChatInputBar.kt",
+            "app/src/main/java/com/runner/ide/ui/components/ChatInputBarComponents.kt",
+            "app/src/main/java/com/runner/ide/ui/components/ProviderLogos.kt",
+            "app/src/main/java/com/runner/ide/ui/components/ProviderLogosVectorsCore.kt",
+            "app/src/main/java/com/runner/ide/ui/components/ProviderLogosVectorsExtended.kt",
+            "app/src/main/java/com/runner/ide/ide/IdeWorkspaceManager.kt",
+            "app/src/main/java/com/runner/ide/ide/IdeWorkspaceDiffAndTerminal.kt"
         )
 
         expectedFiles.forEach { rel ->

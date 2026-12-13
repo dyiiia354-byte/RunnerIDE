@@ -25,9 +25,14 @@ internal object OpenAIProviderRules {
         return when {
             trimmed.endsWith("/chat/completions") ->
                 trimmed.removeSuffix("/chat/completions") + "/models"
+            trimmed.endsWith("/v1/messages") ->
+                trimmed.removeSuffix("/messages") + "/models"
+            trimmed.endsWith("/messages") ->
+                trimmed.removeSuffix("/messages") + "/v1/models"
             trimmed.endsWith("/models") -> trimmed
             trimmed.endsWith("/v1") -> "$trimmed/models"
             trimmed.endsWith("/openai") -> "$trimmed/models"
+            extractHost(trimmed) == "api.anthropic.com" -> "$trimmed/v1/models"
             !trimmed.contains("/models") -> "$trimmed/models"
             else -> trimmed
         }

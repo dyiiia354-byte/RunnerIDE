@@ -551,6 +551,9 @@ internal fun ToolDispatcher.buildAllToolsJson(): JSONArray {
         required = emptyList()
     ))
 
+    // 33–36. MCP resources & prompts (Streamable HTTP 2025-03-26)
+    McpResourcesAndPrompts.buildMcpBridgeToolSchemas().forEach { tools.put(it) }
+
     return tools
 }
 

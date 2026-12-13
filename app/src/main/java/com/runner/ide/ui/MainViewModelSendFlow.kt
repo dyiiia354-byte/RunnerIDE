@@ -25,6 +25,8 @@ import com.runner.ide.data.AppThemeMode
 import com.runner.ide.data.InstructionProfile
 import com.runner.ide.data.ChatAttachment
 import com.runner.ide.data.ChatRepository
+import com.runner.ide.data.DisclosureKind
+import com.runner.ide.data.PrivacyAuditStore
 import com.runner.ide.data.ColorSource
 import com.runner.ide.data.ConnectionTestResult
 import com.runner.ide.data.FileChange
@@ -118,7 +120,7 @@ internal fun MainViewModel.sendMessageImpl(
     hapticManager.onSendMessage(_settings.value)
 
     val provider = activeProvider.value
-    if (provider == null || provider.apiKey.isBlank()) {
+    if (provider == null || !provider.isReady) {
         appendSystemInfo(
             "Не задан API-ключ провайдера. Добавьте его в настройках, иначе модель не ответит.",
             MessageAction.OPEN_SETTINGS
@@ -236,6 +238,8 @@ internal fun MainViewModel.sendMessageImpl(
             }
             _currentStatus.value = null
             val finalAttachments = preparedFiles.map { it.attachment }
+            trackIncognitoTempPaths(cachedImagePaths + finalAttachments.map { it.path })
+            recordSendAttachmentsPrivacy(sessionId, cachedImagePaths, preparedFiles, provider.name, provider.baseUrl)
             if (preparedFiles.isNotEmpty() || images.isNotEmpty()) {
                 _messages.value = _messages.value.map { message ->
                     if (message.id == userMessageId) {
@@ -441,7 +445,7 @@ internal fun MainViewModel.retryFromUserMessageImpl(
     if (target.role != MessageRole.USER) return
 
     val provider = activeProvider.value
-    if (provider == null || provider.apiKey.isBlank()) {
+    if (provider == null || !provider.isReady) {
         appendSystemInfo(
             "Не задан API-ключ провайдера. Добавьте его в настройках, иначе модель не ответит.",
             MessageAction.OPEN_SETTINGS

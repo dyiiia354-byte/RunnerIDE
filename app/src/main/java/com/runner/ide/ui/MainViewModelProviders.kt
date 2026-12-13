@@ -39,6 +39,7 @@ import com.runner.ide.data.UsageStore
 import com.runner.ide.data.OpenAIClient
 import com.runner.ide.data.Provider
 import com.runner.ide.data.ProviderStore
+import com.runner.ide.data.isApiKeyOptional
 import com.runner.ide.data.ReasoningEffort
 import com.runner.ide.data.ReasoningEffortPolicy
 import com.runner.ide.data.SelectedFile
@@ -159,7 +160,7 @@ internal fun MainViewModel.fetchModelsImpl(
     apiKey: String,
     onResult: (String) -> Unit = {}
 ) {
-    if (baseUrl.isBlank() || apiKey.isBlank()) {
+    if (baseUrl.isBlank() || (apiKey.isBlank() && !isApiKeyOptional(baseUrl, providerId))) {
         onResult("Нужны Base URL и API-ключ")
         return
     }
@@ -233,7 +234,7 @@ internal fun MainViewModel.connectProviderForOnboardingImpl(
         onResult(false, "Укажите Base URL")
         return
     }
-    if (cleanKey.isBlank()) {
+    if (cleanKey.isBlank() && !isApiKeyOptional(cleanUrl, provider.id)) {
         onResult(false, "Вставьте API-ключ")
         return
     }
@@ -286,7 +287,7 @@ internal fun MainViewModel.testOnboardingConnectionImpl(
 ) {
     val cleanUrl = baseUrl.trim()
     val cleanKey = apiKey.trim()
-    if (cleanUrl.isBlank() || cleanKey.isBlank()) {
+    if (cleanUrl.isBlank() || (cleanKey.isBlank() && !isApiKeyOptional(cleanUrl))) {
         onResult(
             ConnectionTestResult(
                 isSuccess = false,
@@ -431,15 +432,16 @@ internal fun MainViewModel.updateSettingsImpl(newSettings: AppSettings) {
     // подтверждений»: сбрасываем флаг вместе с последней папкой, иначе
     // крестик «Сбросить папку» тихо снимал бы защиту со всех операций.
     val safeSettings = if (newSettings.defaultWorkingDir.isBlank() &&
-        newSettings.autoApproveInWorkingDir
+        (newSettings.autoApproveInWorkingDir || newSettings.strictTaskScope)
     ) {
-        newSettings.copy(autoApproveInWorkingDir = false)
+        newSettings.copy(autoApproveInWorkingDir = false, strictTaskScope = false)
     } else {
         newSettings
     }
     _settings.value = safeSettings
     settingsStore.save(safeSettings)
     ToolDispatcher.defaultWorkingDir = safeSettings.defaultWorkingDir
+    ToolDispatcher.strictTaskScope = safeSettings.strictTaskScope
     voiceManager.setTtsParameters(safeSettings.ttsSpeed, safeSettings.ttsPitch, safeSettings.ttsVoiceName)
 }
 
@@ -716,8 +718,12 @@ internal fun MainViewModel.refreshMcpServersImpl() {
     _mcpToolsCount.value = McpClient.getCachedTools().size
 }
 
-internal fun MainViewModel.saveMcpServerImpl(config: McpServerConfig, authToken: String? = null) {
-    _mcpServers.value = McpClient.addOrUpdateServer(getApplication(), config, authToken)
+internal fun MainViewModel.saveMcpServerImpl(
+    config: McpServerConfig,
+    authToken: String? = null,
+    customHeaders: String? = null
+) {
+    _mcpServers.value = McpClient.addOrUpdateServer(getApplication(), config, authToken, customHeaders)
     syncMcpTools()
 }
 

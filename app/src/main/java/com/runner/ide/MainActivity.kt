@@ -157,6 +157,13 @@ class MainActivity : ComponentActivity() {
         viewModel.setAppInForeground(false)
     }
 
+    override fun onDestroy() {
+        if (!showingCrashDialog && isFinishing) {
+            viewModel.cleanupIncognitoOnExit()
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -432,6 +439,10 @@ fun AppNavigation(viewModel: MainViewModel, ideViewModel: IdeViewModel) {
                             onQueryChange = { viewModel.setSessionsQuery(it) },
                             onNewChat = {
                                 viewModel.startNewChat()
+                                scope.launch { drawerState.closeRespectingMotion() }
+                            },
+                            onNewIncognitoChat = {
+                                viewModel.startIncognitoChat()
                                 scope.launch { drawerState.closeRespectingMotion() }
                             },
                             onOpenSession = { sessionId ->

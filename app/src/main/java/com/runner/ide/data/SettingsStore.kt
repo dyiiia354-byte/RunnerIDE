@@ -153,6 +153,7 @@ class SettingsStore(context: Context) {
             prefs[P_KEEP_SCREEN_ON] = settings.keepScreenOnWhileRunning
             prefs[P_DEFAULT_WORKING_DIR] = settings.defaultWorkingDir
             prefs[P_AUTO_APPROVE_IN_WORKING_DIR] = settings.autoApproveInWorkingDir
+            prefs[P_STRICT_TASK_SCOPE] = settings.strictTaskScope
             prefs[P_SEND_ON_ENTER] = settings.sendOnEnter
             prefs[P_NOTIFY_ON_COMPLETION] = settings.notifyOnCompletion
             prefs[P_SECURE_SCREEN_MODE] = settings.secureScreenMode
@@ -367,6 +368,7 @@ class SettingsStore(context: Context) {
             keepScreenOnWhileRunning = prefs[P_KEEP_SCREEN_ON] ?: true,
             defaultWorkingDir = prefs[P_DEFAULT_WORKING_DIR].orEmpty(),
             autoApproveInWorkingDir = prefs[P_AUTO_APPROVE_IN_WORKING_DIR] ?: false,
+            strictTaskScope = prefs[P_STRICT_TASK_SCOPE] ?: false,
             sendOnEnter = prefs[P_SEND_ON_ENTER] ?: false,
             notifyOnCompletion = prefs[P_NOTIFY_ON_COMPLETION] ?: true,
             secureScreenMode = prefs[P_SECURE_SCREEN_MODE] ?: false,
@@ -449,6 +451,7 @@ class SettingsStore(context: Context) {
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on_while_running"
         const val KEY_DEFAULT_WORKING_DIR = "default_working_dir"
         const val KEY_AUTO_APPROVE_IN_WORKING_DIR = "auto_approve_in_working_dir"
+        const val KEY_STRICT_TASK_SCOPE = "strict_task_scope"
         const val KEY_SEND_ON_ENTER = "send_on_enter"
         const val KEY_NOTIFY_ON_COMPLETION = "notify_on_completion"
         const val KEY_SECURE_SCREEN_MODE = "secure_screen_mode"
@@ -517,6 +520,7 @@ class SettingsStore(context: Context) {
         private val P_KEEP_SCREEN_ON = booleanPreferencesKey(KEY_KEEP_SCREEN_ON)
         private val P_DEFAULT_WORKING_DIR = stringPreferencesKey(KEY_DEFAULT_WORKING_DIR)
         private val P_AUTO_APPROVE_IN_WORKING_DIR = booleanPreferencesKey(KEY_AUTO_APPROVE_IN_WORKING_DIR)
+        private val P_STRICT_TASK_SCOPE = booleanPreferencesKey(KEY_STRICT_TASK_SCOPE)
         private val P_SEND_ON_ENTER = booleanPreferencesKey(KEY_SEND_ON_ENTER)
         private val P_NOTIFY_ON_COMPLETION = booleanPreferencesKey(KEY_NOTIFY_ON_COMPLETION)
         private val P_SECURE_SCREEN_MODE = booleanPreferencesKey(KEY_SECURE_SCREEN_MODE)

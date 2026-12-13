@@ -121,7 +121,7 @@ fun OnboardingWizard(
         error = null
         selectedModel = ""
         modelError = null
-        showBaseUrl = option.custom
+        showBaseUrl = option.custom || option.isLocal
         step = OnboardingStep.KEY
     }
 

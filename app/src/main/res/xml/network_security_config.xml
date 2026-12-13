@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Разрешаем cleartext HTTP строго для локальных серверов разработки (Termux / Live Web Preview) -->
+    <!-- Разрешаем cleartext HTTP для локальных серверов разработки и LAN AI-серверов (Ollama, LM Studio, vLLM, Termux, WebPreview). SSRF для веб-инструментов блокируется на уровне WebPageParser. -->
+    <base-config cleartextTrafficPermitted="true" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">localhost</domain>
         <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="true">local</domain>
+        <domain includeSubdomains="true">lan</domain>
     </domain-config>
 </network-security-config>

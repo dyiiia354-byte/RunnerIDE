@@ -705,6 +705,13 @@ internal fun SettingsRoot(
                 onClick = { onNavigate(SettingsRoute.Security) },
                 icon = RunnerIcons.Security
             )
+            SettingsDivider()
+            SettingsRow(
+                label = "Панель приватности и инспектор запросов",
+                value = "Отправленные файлы и сырой JSON API",
+                onClick = { onNavigate(SettingsRoute.PrivacyInspector) },
+                icon = RunnerIcons.Visibility
+            )
         }
 
         SettingsGroup("Внешний вид") {

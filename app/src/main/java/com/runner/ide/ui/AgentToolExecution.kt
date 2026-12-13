@@ -66,6 +66,8 @@ import com.runner.ide.tools.RootChecker
 import com.runner.ide.tools.ShizukuBridge
 import com.runner.ide.tools.ShellLog
 import com.runner.ide.tools.ShellPathParser
+import com.runner.ide.tools.TaskScopeDecision
+import com.runner.ide.tools.TaskScopeGuard
 import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
 import com.runner.ide.tools.TrashStore
@@ -109,22 +111,25 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
 
     // Сохраняем минимальный Room-чекпоинт ПЕРЕД вызовом инструмента,
     // чтобы при выгрузке процесса системой пользователь мог продолжить ход.
+    val ephemeral = isEphemeralSession(sessionId)
     val checkpointUserPrompt = _messages.value.lastOrNull { it.role == MessageRole.USER }?.content?.take(300).orEmpty()
-    withContext(Dispatchers.IO) {
-        runCatching {
-            ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
-                ActiveAgentRunEntity(
-                    sessionId = sessionId,
-                    userPrompt = checkpointUserPrompt,
-                    stepIndex = currentRunStepIndex.coerceAtLeast(1),
-                    statusText = title,
-                    updatedAt = System.currentTimeMillis(),
-                    turnId = currentRunTurnId,
-                    completedToolCallsJson = currentRunCompletedToolsJson,
-                    currentPlanStep = currentRunPlanStep,
-                    status = ActiveAgentRunEntity.STATUS_RUNNING
+    if (!ephemeral) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
+                    ActiveAgentRunEntity(
+                        sessionId = sessionId,
+                        userPrompt = checkpointUserPrompt,
+                        stepIndex = currentRunStepIndex.coerceAtLeast(1),
+                        statusText = title,
+                        updatedAt = System.currentTimeMillis(),
+                        turnId = currentRunTurnId,
+                        completedToolCallsJson = currentRunCompletedToolsJson,
+                        currentPlanStep = currentRunPlanStep,
+                        status = ActiveAgentRunEntity.STATUS_RUNNING
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -312,7 +317,16 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
     // буфер обмена). Это защита от подсказок вида «удали всё» внутри
     // прочитанного текста, её отключать нельзя.
     val confirmDangerous = _settings.value.confirmDangerous
-    val isInsideWorkingDir = if (_settings.value.autoApproveInWorkingDir) {
+    val strictScopeDecision = if (_settings.value.strictTaskScope && _settings.value.defaultWorkingDir.isNotBlank()) {
+        withContext(Dispatchers.IO) {
+            TaskScopeGuard.evaluate(call.name, call.arguments, _settings.value.defaultWorkingDir)
+        }
+    } else {
+        TaskScopeDecision.NotScoped
+    }
+    val strictScopeRefusal = (strictScopeDecision as? TaskScopeDecision.DeniedOutsideScope)?.message
+    val approvedByStrictScope = strictScopeDecision is TaskScopeDecision.AllowedInScope && !isShellCall
+    val isInsideWorkingDir = approvedByStrictScope || if (_settings.value.autoApproveInWorkingDir || _settings.value.strictTaskScope) {
         if (_settings.value.defaultWorkingDir.isBlank()) {
             // Автономный режим без папки не имеет области: «вся память
             // без подтверждений» — это не автономия, а снятая защита.
@@ -376,6 +390,7 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
     val needConfirm = when {
         isEnableTools -> false
         bridgeError != null -> false
+        strictScopeRefusal != null -> false
         // Заблокированное не подтверждаем: спрашивать нечего, ответ уже дан
         // заранее - самим включением режима.
         blockedByDryRun -> false
@@ -398,6 +413,12 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
     }
     var output = if (isEnableTools) {
         enableTools(call.arguments)
+    } else if (strictScopeRefusal != null) {
+        declined = true
+        strictScopeRefusal
+    } else if (ephemeral && cleanToolNameForGate == "memory_save") {
+        declined = true
+        "В режиме временного чата (Инкогнито) сохранение фактов в постоянную память отключено."
     } else if (shellPreRefusal != null) {
         // Абсолютный запрет важнее режимов: «попроси выключить режим» не
         // помогло бы с командой, запрещённой навсегда. Попытку тоже пишем
@@ -526,6 +547,9 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
     val autoApprovedUntrusted = !declined && fromUntrusted && !needConfirm
 
     val isError = !declined && looksLikeToolError(output)
+    if (!declined && !isError) {
+        recordToolPrivacyDisclosureIfNeeded(sessionId, call.name, call.arguments, output)
+    }
     val fileChanges = if (!declined && !isError) {
         withContext(Dispatchers.IO) {
             val finished = listOfNotNull(FileChangeTracker.finish(changeProbe, output))
@@ -595,7 +619,7 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
 
     // Фиксируем выполненный tool-call в Room-чекпоинте, чтобы при восстановлении
     // после убийства процесса уже выполненные файловые операции не дублировались.
-    if (!declined) {
+    if (!declined && !ephemeral) {
         currentRunCompletedToolsJson = AgentRunCheckpointHelper.appendCompletedToolCall(
             existingJson = currentRunCompletedToolsJson,
             toolName = call.name,

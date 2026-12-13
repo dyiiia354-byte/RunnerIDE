@@ -31,7 +31,8 @@ data class OnboardingProviderOption(
     val badge: String? = null,
     val keyUrl: String? = null,
     val icon: ImageVector? = null,
-    val custom: Boolean = false
+    val custom: Boolean = false,
+    val isLocal: Boolean = false
 )
 
 /** Пресеты провайдеров для быстрого старта: OpenRouter, Gemini, Groq, DeepSeek, OpenAI и свой URL. */
@@ -61,6 +62,14 @@ fun defaultOnboardingProviderOptions(): List<OnboardingProviderOption> = listOf(
         icon = ProviderLogos.Groq
     ),
     OnboardingProviderOption(
+        id = "anthropic",
+        title = "Anthropic (Claude)",
+        subtitle = "Нативный Messages API с Prompt Caching",
+        badge = "Кэш токенов",
+        keyUrl = "https://console.anthropic.com/settings/keys",
+        icon = ProviderLogos.Claude
+    ),
+    OnboardingProviderOption(
         id = "deepseek",
         title = "DeepSeek",
         subtitle = "Сильные модели для кода по низкой цене",
@@ -73,6 +82,30 @@ fun defaultOnboardingProviderOptions(): List<OnboardingProviderOption> = listOf(
         subtitle = "Модели GPT напрямую через api.openai.com",
         keyUrl = "https://platform.openai.com/api-keys",
         icon = ProviderLogos.OpenAI
+    ),
+    OnboardingProviderOption(
+        id = "ollama",
+        title = "Ollama (Локально / LAN)",
+        subtitle = "Локальные модели по Wi-Fi или Termux без API-ключа",
+        badge = "Локально",
+        icon = ProviderLogos.Ollama,
+        isLocal = true
+    ),
+    OnboardingProviderOption(
+        id = "lmstudio",
+        title = "LM Studio (Локально / LAN)",
+        subtitle = "Сервер LM Studio в локальной сети (порт 1234)",
+        badge = "Локально",
+        icon = null,
+        isLocal = true
+    ),
+    OnboardingProviderOption(
+        id = "vllm",
+        title = "vLLM (Локально / LAN)",
+        subtitle = "Высокопроизводительный vLLM сервер в LAN (порт 8000)",
+        badge = "Локально",
+        icon = null,
+        isLocal = true
     ),
     OnboardingProviderOption(
         id = "custom",

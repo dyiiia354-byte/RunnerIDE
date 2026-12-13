@@ -245,6 +245,9 @@ object ModelCatalog {
         return when {
             clean.endsWith("/models") -> clean
             clean.endsWith("/chat/completions") -> clean.removeSuffix("/chat/completions") + "/models"
+            clean.endsWith("/v1/messages") -> clean.removeSuffix("/messages") + "/models"
+            clean.endsWith("/messages") -> clean.removeSuffix("/messages") + "/v1/models"
+            extractHost(clean) == "api.anthropic.com" && !clean.endsWith("/v1") -> "$clean/v1/models"
             else -> "$clean/models"
         }
     }
@@ -270,7 +273,11 @@ object ModelCatalog {
                 .get()
                 .addHeader("Accept", "application/json")
                 .apply {
-                    if (apiKey.isNotBlank()) {
+                    if (AnthropicMessagesAdapter.isAnthropicHostOrUrl(target) ||
+                        extractHost(endpoint) == "api.anthropic.com"
+                    ) {
+                        AnthropicMessagesAdapter.applyAuthHeaders(this, apiKey)
+                    } else if (apiKey.isNotBlank()) {
                         val cleanKey = apiKey.trim()
                         addHeader("Authorization", "Bearer $cleanKey")
                         // Нативный Gemini-эндпоинт Bearer не принимает — ключ едет в x-goog-api-key.

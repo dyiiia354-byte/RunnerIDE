@@ -196,6 +196,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal val _currentSessionTitle = MutableStateFlow("")
     val currentSessionTitle: StateFlow<String> = _currentSessionTitle.asStateFlow()
 
+    /** Активен ли временный (инкогнито) чат без записи истории в БД и с автоудалением вложений. */
+    internal val _isIncognito = MutableStateFlow(false)
+    val isIncognito: StateFlow<Boolean> = _isIncognito.asStateFlow()
+    internal val incognitoTempFiles = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     // --- Диалог ---
 
     internal val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -545,6 +550,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         ToolDispatcher.defaultWorkingDir = _settings.value.defaultWorkingDir
+        ToolDispatcher.strictTaskScope = _settings.value.strictTaskScope
         voiceManager.setTtsParameters(_settings.value.ttsSpeed, _settings.value.ttsPitch, _settings.value.ttsVoiceName)
         checkAllPermissions()
         maybeShowStoragePrompt()
@@ -650,6 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        cleanupIncognitoArtifacts()
         // Снимаем обработчик «Стоп»: статическая карта не должна держать
         // уничтоженную ViewModel, иначе кнопка в уведомлении будет бить в неё.
         AgentExecutionService.unregisterStopHandler(taskOwnerId)
@@ -682,6 +689,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSessionsQuery(query: String) = setSessionsQueryImpl(query)
     fun openSession(sessionId: String) = openSessionImpl(sessionId)
     fun startNewChat() = startNewChatImpl()
+    fun startIncognitoChat() = startIncognitoChatImpl()
+    fun exitIncognitoChat() = exitIncognitoChatImpl()
+    fun cleanupIncognitoOnExit() = cleanupIncognitoArtifacts()
     fun deleteSession(sessionId: String) = deleteSessionImpl(sessionId)
     fun renameSession(sessionId: String, title: String) = renameSessionImpl(sessionId, title)
     suspend fun saveCustomCommand(id: String?, name: String, description: String, prompt: String, argsHint: String): String? = saveCustomCommandImpl(id, name, description, prompt, argsHint)
@@ -732,7 +742,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveMemoryTopic(topic: String, content: String): Result<MemoryTopic> = saveMemoryTopicImpl(topic, content)
     fun deleteMemoryTopic(topic: String) = deleteMemoryTopicImpl(topic)
     fun refreshMcpServers() = refreshMcpServersImpl()
-    fun saveMcpServer(config: McpServerConfig, authToken: String? = null) = saveMcpServerImpl(config, authToken)
+    fun saveMcpServer(config: McpServerConfig, authToken: String? = null, customHeaders: String? = null) = saveMcpServerImpl(config, authToken, customHeaders)
     fun deleteMcpServer(serverId: String) = deleteMcpServerImpl(serverId)
     fun syncMcpTools(onComplete: ((Int, String?) -> Unit)? = null) = syncMcpToolsImpl(onComplete)
     fun receiveSharedContent(text: String) = receiveSharedContentImpl(text)

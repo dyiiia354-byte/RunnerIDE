@@ -312,6 +312,11 @@ fun ChatScreen(
                 }
                 true
             }
+            "incognito" -> {
+                inputState.clear()
+                viewModel.startIncognitoChat()
+                true
+            }
             "plan", "search" -> {
                 val request = SlashCommandRequests.from(command, args)
                 if (request == null) {

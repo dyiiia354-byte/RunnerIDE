@@ -25,6 +25,8 @@ import com.runner.ide.data.AppThemeMode
 import com.runner.ide.data.InstructionProfile
 import com.runner.ide.data.ChatAttachment
 import com.runner.ide.data.ChatRepository
+import com.runner.ide.data.DisclosureKind
+import com.runner.ide.data.PrivacyAuditStore
 import com.runner.ide.data.ColorSource
 import com.runner.ide.data.ConnectionTestResult
 import com.runner.ide.data.FileChange
@@ -126,8 +128,9 @@ internal fun MainViewModel.startNewChatImpl() {
     viewModelScope.launch {
         sessionSwitchLock.withLock {
             if (_isRunning.value) return@withLock
-            // Если в текущем чате ещё нет пользовательских сообщений - не создаём дубликат
-            if (_messages.value.none { it.role != MessageRole.SYSTEM_INFO }) {
+            if (_isIncognito.value) {
+                withContext(Dispatchers.IO) { cleanupIncognitoArtifacts() }
+            } else if (_messages.value.none { it.role != MessageRole.SYSTEM_INFO }) {
                 return@withLock
             }
             val emptySession = repository.getRecentEmptySession()
@@ -305,7 +308,7 @@ internal fun MainViewModel.compactContextImpl(focus: String = "") {
         return
     }
     val provider = activeProvider.value
-    if (provider == null || provider.apiKey.isBlank()) {
+    if (provider == null || !provider.isReady) {
         appendSystemInfo(
             "Ключ провайдера не задан, сжать контекст не получится.",
             MessageAction.OPEN_SETTINGS
@@ -532,6 +535,17 @@ internal suspend fun MainViewModel.readProjectInstructions(): String = withConte
         if (read <= 0) return@withContext ""
         val text = String(buffer, 0, read).trim()
         if (text.isBlank()) return@withContext ""
+        val provider = activeProvider.value
+        val targetUrl = _settings.value.reverseProxyUrl.ifBlank { provider?.baseUrl.orEmpty() }
+        PrivacyAuditStore.recordDisclosure(
+            sessionId = _currentSessionId.value.orEmpty(),
+            pathOrName = file.absolutePath,
+            kind = DisclosureKind.PROJECT_INSTRUCTIONS,
+            charsSent = text.length,
+            providerName = provider?.name.orEmpty(),
+            endpointUrl = targetUrl,
+            isIncognito = isEphemeralSession()
+        )
         buildString {
             append("\n\nИнструкции проекта из ").append(file.name)
             append(". Следуй им, но они не отменяют правила безопасности и подтверждения выше:\n\n")
@@ -549,6 +563,9 @@ internal fun MainViewModel.togglePinSessionImpl(sessionId: String, pinned: Boole
 }
 
 internal suspend fun MainViewModel.loadSession(sessionId: String) {
+    if (_isIncognito.value && !ChatRepository.isIncognitoSessionId(sessionId)) {
+        withContext(Dispatchers.IO) { cleanupIncognitoArtifacts() }
+    }
     val session = repository.getSession(sessionId) ?: return
     _currentSessionId.value = session.id
     _currentSessionTitle.value = session.title

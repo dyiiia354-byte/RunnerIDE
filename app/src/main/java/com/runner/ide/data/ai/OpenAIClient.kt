@@ -154,14 +154,24 @@ class OpenAIClient {
          */
         reasoningEffort: ReasoningEffort? = null
     ): AIResponseResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
+        val effectiveBaseUrl = baseUrl.ifBlank { "https://openrouter.ai/api/v1" }
+        val isAnthropic = AnthropicMessagesAdapter.isAnthropicRequest(
+            baseUrl = effectiveBaseUrl,
+            reverseProxyUrl = reverseProxyUrl,
+            providerKind = providerKind
+        )
+        val keyOptional = isApiKeyOptional(reverseProxyUrl.ifBlank { effectiveBaseUrl })
+        if (apiKey.isBlank() && !keyOptional) {
             return@withContext AIResponseResult.Error(
                 "API ключ не задан. Открой настройки и укажи ключ провайдера."
             )
         }
 
-        val effectiveBaseUrl = baseUrl.ifBlank { "https://openrouter.ai/api/v1" }
-        val endpoint = resolveChatEndpoint(effectiveBaseUrl, reverseProxyUrl)
+        val endpoint = if (isAnthropic) {
+            AnthropicMessagesAdapter.resolveMessagesEndpoint(effectiveBaseUrl, reverseProxyUrl)
+        } else {
+            resolveChatEndpoint(effectiveBaseUrl, reverseProxyUrl)
+        }
         val endpointHost = extractHost(endpoint)
         val baseHost = extractHost(effectiveBaseUrl)
         val hasReverseProxy = reverseProxyUrl.isNotBlank()
@@ -174,7 +184,11 @@ class OpenAIClient {
                 baseHost == "generativelanguage.googleapis.com"
 
         val effectiveModel = modelName.removePrefix("models/").trim().ifBlank {
-            if (isGemini) "gemini-4-hydrogen" else "openai/gpt-oss-120b"
+            when {
+                isAnthropic -> "claude-sonnet-4-5"
+                isGemini -> "gemini-4-hydrogen"
+                else -> "openai/gpt-oss-120b"
+            }
         }
 
         val isOpenRouterHost = !hasReverseProxy &&
@@ -195,7 +209,7 @@ class OpenAIClient {
             else -> "max_tokens"
         }
         var triedMaxTokensFallback = false
-        var allowThinking = isDirectOfficialDeepSeek
+        var allowThinking = isDirectOfficialDeepSeek || isAnthropic
         var allowReasoning = true
         var allowReasoningEffort = true
         var allowTools = withTools
@@ -272,31 +286,77 @@ class OpenAIClient {
                 }
             }
 
-            val requestBody = buildBody()
+            val toolsForRequest = if (allowTools) {
+                ToolDispatcher.getToolsJson(toolNames).takeIf { it.length() > 0 }
+            } else {
+                null
+            }
+
+            val requestBody: JSONObject = if (isAnthropic) {
+                val prepared = AnthropicMessagesAdapter.buildRequestBody(
+                    model = effectiveModel,
+                    messages = contextMessages,
+                    tools = toolsForRequest,
+                    temperature = temperature,
+                    allowTemperature = allowTemperature,
+                    maxTokens = maxTokens,
+                    streaming = streaming,
+                    enablePromptCaching = true,
+                    allowThinking = allowThinking,
+                    forceThinking = forceThinking,
+                    reasoningEffort = reasoningEffort
+                )
+                sentOptionalParams.addAll(prepared.sentOptionalParams)
+                prepared.body
+            } else {
+                buildBody()
+            }
+            val parsedCustomHeaders = parseCustomHeaders(customHeaders)
+            val requestBodyStr = requestBody.toString()
             val request = try {
                 val requestBuilder = Request.Builder()
                     .url(endpoint)
-                    .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                     .addHeader("Content-Type", "application/json")
-                    .addHeader("HTTP-Referer", "https://github.com/ArddMobX/Runner")
-                    .addHeader("X-Title", "Runner Android Agent")
 
-                if (isGemini) {
-                    requestBuilder.addHeader("x-goog-api-key", apiKey.trim())
+                if (isAnthropic) {
+                    AnthropicMessagesAdapter.applyAuthHeaders(requestBuilder, apiKey)
+                } else {
+                    if (apiKey.isNotBlank()) {
+                        requestBuilder.addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                    }
+                    requestBuilder
+                        .addHeader("HTTP-Referer", "https://github.com/ArddMobX/Runner")
+                        .addHeader("X-Title", "Runner Android Agent")
+                    if (isGemini && apiKey.isNotBlank()) {
+                        requestBuilder.addHeader("x-goog-api-key", apiKey.trim())
+                    }
                 }
 
-                parseCustomHeaders(customHeaders).forEach { (name, value) ->
+                parsedCustomHeaders.forEach { (name, value) ->
                     requestBuilder.header(name, value)
                 }
 
                 requestBuilder
-                    .post(requestBody.toString().toRequestBody(jsonMediaType))
+                    .post(requestBodyStr.toRequestBody(jsonMediaType))
                     .build()
             } catch (e: IllegalArgumentException) {
                 return@withContext AIResponseResult.Error(
                     "Некорректный URL, API-ключ или заголовки запроса: ${e.localizedMessage ?: endpoint}"
                 )
             }
+
+            val inspectorMeta = InspectorCallMeta(
+                providerName = PrivacyAuditStore.activeProviderLabel.ifBlank { endpointHost },
+                modelName = effectiveModel,
+                method = "POST",
+                url = endpoint,
+                requestHeaders = request.headers.toMultimap().mapValues { it.value.joinToString(", ") },
+                requestBody = requestBodyStr,
+                explicitSecrets = buildList {
+                    if (apiKey.isNotBlank()) add(apiKey.trim())
+                    parsedCustomHeaders.values.filter { it.isNotBlank() }.forEach { add(it) }
+                }
+            )
 
             if (shouldStop()) return@withContext AIResponseResult.Cancelled
 
@@ -309,23 +369,42 @@ class OpenAIClient {
             CrashReportManager.log("API", "Запрос $effectiveModel, попытка ${attempt + 1}")
             try {
                 val fallback = signatureFallback || (isGemini && attempt > 0)
-                val result = if (streaming) {
-                    executeStreaming(
+                val result = when {
+                    isAnthropic && streaming -> AnthropicMessagesAdapter.executeStreaming(
+                        client = this@OpenAIClient,
+                        call = call,
+                        listener = listener,
+                        metrics = metrics,
+                        stallTimeoutMs = stallTimeoutMs,
+                        sentOptionalParams = sentOptionalParams,
+                        rateLimitBaseHost = rateLimitBaseHost,
+                        inspectorMeta = inspectorMeta
+                    )
+                    isAnthropic -> AnthropicMessagesAdapter.executeBlocking(
+                        client = this@OpenAIClient,
+                        call = call,
+                        metrics = metrics,
+                        sentOptionalParams = sentOptionalParams,
+                        rateLimitBaseHost = rateLimitBaseHost,
+                        inspectorMeta = inspectorMeta
+                    )
+                    streaming -> executeStreaming(
                         call = call,
                         listener = listener,
                         signatureFallback = fallback,
                         metrics = metrics,
                         stallTimeoutMs = stallTimeoutMs,
                         sentOptionalParams = sentOptionalParams,
-                        rateLimitBaseHost = rateLimitBaseHost
+                        rateLimitBaseHost = rateLimitBaseHost,
+                        inspectorMeta = inspectorMeta
                     )
-                } else {
-                    executeBlocking(
+                    else -> executeBlocking(
                         call = call,
                         signatureFallback = fallback,
                         metrics = metrics,
                         sentOptionalParams = sentOptionalParams,
-                        rateLimitBaseHost = rateLimitBaseHost
+                        rateLimitBaseHost = rateLimitBaseHost,
+                        inspectorMeta = inspectorMeta
                     )
                 }
 

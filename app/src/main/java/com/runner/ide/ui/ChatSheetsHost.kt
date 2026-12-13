@@ -279,8 +279,10 @@ internal fun ChatModalSheetsHost(
         WorkspaceFolderSheet(
             workingDir = appSettings.defaultWorkingDir,
             autoApprove = appSettings.autoApproveInWorkingDir,
+            strictTaskScope = appSettings.strictTaskScope,
             onWorkingDirChange = { viewModel.updateSettings(appSettings.copy(defaultWorkingDir = it)) },
             onAutoApproveChange = { viewModel.updateSettings(appSettings.copy(autoApproveInWorkingDir = it)) },
+            onStrictTaskScopeChange = { viewModel.updateSettings(appSettings.copy(strictTaskScope = it)) },
             onDismiss = onDismissFolderSheet
         )
     }

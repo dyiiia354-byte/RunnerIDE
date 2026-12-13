@@ -52,7 +52,11 @@ internal suspend fun OpenAIClient.performTestConnection(
             .addHeader("HTTP-Referer", "https://github.com/ArddMobX/Runner")
             .addHeader("X-Title", "Runner Android Agent")
 
-        if (apiKey.isNotBlank()) {
+        if (AnthropicMessagesAdapter.isAnthropicHostOrUrl(cleanUrl) ||
+            extractHost(testEndpoint) == "api.anthropic.com"
+        ) {
+            AnthropicMessagesAdapter.applyAuthHeaders(requestBuilder, apiKey)
+        } else if (apiKey.isNotBlank()) {
             val cleanKey = apiKey.trim()
             requestBuilder.addHeader("Authorization", "Bearer $cleanKey")
             if (extractHost(testEndpoint) == "generativelanguage.googleapis.com") {

@@ -5,6 +5,7 @@ import com.runner.ide.util.PrefatoryText
 import com.runner.ide.data.AIResponseResult
 import com.runner.ide.data.GenerationMetrics
 import com.runner.ide.data.OpenAIClient
+import com.runner.ide.data.PrivacyAuditStore
 import com.runner.ide.data.Provider
 import com.runner.ide.data.ToolCall
 import com.runner.ide.data.WebSource
@@ -87,22 +88,28 @@ internal suspend fun MainViewModel.runAgentLoop(
 
         currentRunStepIndex = step
         _currentStatus.value = "Шаг $step · $activeModel"
+        val ephemeral = isEphemeralSession(sessionId)
+        PrivacyAuditStore.activeSessionId = sessionId
+        PrivacyAuditStore.activeProviderLabel = activeProvider.name
+        PrivacyAuditStore.activeIsIncognito = ephemeral
         val lastUserText = _messages.value.lastOrNull { it.role == MessageRole.USER }?.content?.take(300).orEmpty()
-        withContext(Dispatchers.IO) {
-            runCatching {
-                ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
-                    ActiveAgentRunEntity(
-                        sessionId = sessionId,
-                        userPrompt = lastUserText,
-                        stepIndex = step,
-                        statusText = "Шаг $step · $activeModel",
-                        updatedAt = System.currentTimeMillis(),
-                        turnId = currentRunTurnId,
-                        completedToolCallsJson = currentRunCompletedToolsJson,
-                        currentPlanStep = currentRunPlanStep,
-                        status = ActiveAgentRunEntity.STATUS_RUNNING
+        if (!ephemeral) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
+                        ActiveAgentRunEntity(
+                            sessionId = sessionId,
+                            userPrompt = lastUserText,
+                            stepIndex = step,
+                            statusText = "Шаг $step · $activeModel",
+                            updatedAt = System.currentTimeMillis(),
+                            turnId = currentRunTurnId,
+                            completedToolCallsJson = currentRunCompletedToolsJson,
+                            currentPlanStep = currentRunPlanStep,
+                            status = ActiveAgentRunEntity.STATUS_RUNNING
+                        )
                     )
-                )
+                }
             }
         }
         _streamingReasoning.value = ""
@@ -167,7 +174,7 @@ internal suspend fun MainViewModel.runAgentLoop(
         metrics.completionTokens?.let { totalCompletionTokens += it }
         val stepPromptTokens = metrics.promptTokens ?: 0
         val stepCompletionTokens = metrics.completionTokens ?: 0
-        if (stepPromptTokens + stepCompletionTokens > 0) {
+        if (!ephemeral && stepPromptTokens + stepCompletionTokens > 0) {
             usageStore.record(
                 provider = activeProvider,
                 model = activeModel,

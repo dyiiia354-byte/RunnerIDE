@@ -313,6 +313,10 @@ internal fun ToolDispatcher.actionTitleImpl(toolName: String, argsJson: String):
         "ask_user" -> "Уточняю у пользователя"
         "memory_save" -> "Сохраняю память (${args.optString("topic", "").trim()})"
         "memory_read" -> "Читаю память (${args.optString("topic", "").trim().ifBlank { "список" }})"
+        "mcp_list_resources" -> "Список MCP-ресурсов"
+        "mcp_read_resource" -> "Читаю MCP-ресурс ${args.optString("uri", "").trim()}"
+        "mcp_list_prompts" -> "Список MCP-промптов"
+        "mcp_get_prompt" -> "Получаю MCP-промпт ${args.optString("name", "").trim()}"
         else -> if (McpClient.isMcpToolName(cleanToolName)) "MCP: ${cleanToolName.removePrefix(McpClient.TOOL_PREFIX)}" else cleanToolName
     }
 }

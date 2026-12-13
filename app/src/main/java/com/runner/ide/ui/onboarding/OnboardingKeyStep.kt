@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.data.ConnectionTestResult
+import com.runner.ide.data.isApiKeyOptional
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.components.openExternalUrl
 import com.runner.ide.ui.theme.GoogleSansDisplay
@@ -74,6 +75,7 @@ internal fun OnboardingKeyStep(
 ) {
     val context = LocalContext.current
     var keyVisible by remember { mutableStateOf(false) }
+    val keyOptional = option?.isLocal == true || isApiKeyOptional(baseUrl, option?.id.orEmpty())
     val readyToStart = connectionResult?.isSuccess == true && autoSelectedModel.isNotBlank() && error == null
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -105,8 +107,8 @@ internal fun OnboardingKeyStep(
                 value = apiKey,
                 onValueChange = onApiKeyChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("API-ключ") },
-                placeholder = { Text("Вставьте ключ") },
+                label = { Text(if (keyOptional) "API-ключ (необязательно для локального сервера)" else "API-ключ") },
+                placeholder = { Text(if (keyOptional) "Можно оставить пустым" else "Вставьте ключ") },
                 singleLine = true,
                 visualTransformation = if (keyVisible) {
                     VisualTransformation.None
@@ -224,7 +226,7 @@ internal fun OnboardingKeyStep(
             } else {
                 Button(
                     onClick = onCheck,
-                    enabled = !isChecking && apiKey.isNotBlank() && baseUrl.isNotBlank(),
+                    enabled = !isChecking && baseUrl.isNotBlank() && (apiKey.isNotBlank() || keyOptional),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
