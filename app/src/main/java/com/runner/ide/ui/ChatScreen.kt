@@ -146,6 +146,7 @@ fun ChatScreen(
     val skills by viewModel.skills.collectAsState()
     val pendingAskUser by viewModel.pendingAskUser.collectAsState()
     val interruptedRun by viewModel.interruptedRun.collectAsState()
+    val pendingRollbackConfirmation by viewModel.pendingRollbackConfirmation.collectAsState()
     val pendingSharedDraft by viewModel.pendingSharedDraft.collectAsState()
     val isListening by viewModel.isListening.collectAsState()
     val rmsLevel by viewModel.rmsLevel.collectAsState()
@@ -584,6 +585,14 @@ fun ChatScreen(
         onOpenFileInCode = onOpenFileInCode
     )
 
+    pendingRollbackConfirmation?.let { pending ->
+        RollbackConflictDialog(
+            confirmation = pending,
+            onConfirm = { viewModel.confirmPendingRollback() },
+            onDismiss = { viewModel.dismissPendingRollback() }
+        )
+    }
+
     Scaffold(
         topBar = {
             ChatTopBar(
@@ -594,6 +603,7 @@ fun ChatScreen(
                 readOnlyMode = appSettings.readOnlyMode,
                 contextChars = contextChars,
                 contextBudgetChars = appSettings.contextBudgetChars,
+                compressionThresholdPercent = appSettings.contextCompressionThresholdPercent,
                 lastUndoable = lastUndoable,
                 onOpenDrawer = onOpenDrawer,
                 onSelectEffort = { viewModel.setReasoningEffort(it) },

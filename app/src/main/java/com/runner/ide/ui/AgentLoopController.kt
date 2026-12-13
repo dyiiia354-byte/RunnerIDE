@@ -52,6 +52,10 @@ internal suspend fun MainViewModel.runAgentLoop(
     var totalPromptTokens = 0
     var totalCompletionTokens = 0
     var step = 0
+    currentRunTurnId = UUID.randomUUID().toString()
+    currentRunStepIndex = 0
+    currentRunCompletedToolsJson = "[]"
+    currentRunPlanStep = "" 
 
     // Ответ этого хода. Плашку статистики вешаем именно на него, а не на
     // последний ASSISTANT всей ленты: при ошибке или выводе только тулов
@@ -81,6 +85,7 @@ internal suspend fun MainViewModel.runAgentLoop(
         step++
         summarizeOlderContextIfNeeded(sessionId, activeProvider, activeModel, force = false)
 
+        currentRunStepIndex = step
         _currentStatus.value = "Шаг $step · $activeModel"
         val lastUserText = _messages.value.lastOrNull { it.role == MessageRole.USER }?.content?.take(300).orEmpty()
         withContext(Dispatchers.IO) {
@@ -91,7 +96,11 @@ internal suspend fun MainViewModel.runAgentLoop(
                         userPrompt = lastUserText,
                         stepIndex = step,
                         statusText = "Шаг $step · $activeModel",
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = System.currentTimeMillis(),
+                        turnId = currentRunTurnId,
+                        completedToolCallsJson = currentRunCompletedToolsJson,
+                        currentPlanStep = currentRunPlanStep,
+                        status = ActiveAgentRunEntity.STATUS_RUNNING
                     )
                 )
             }

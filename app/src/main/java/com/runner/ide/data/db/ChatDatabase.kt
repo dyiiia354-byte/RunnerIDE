@@ -121,8 +121,20 @@ data class ActiveAgentRunEntity(
     val userPrompt: String,
     val stepIndex: Int,
     val statusText: String,
-    val updatedAt: Long
-)
+    val updatedAt: Long,
+    /** Идентификатор текущего хода агента (turnId). */
+    val turnId: String = "",
+    /** JSON-массив уже выполненных вызовов инструментов, чтобы не дублировать их при продолжении. */
+    val completedToolCallsJson: String = "[]",
+    /** Текущий активный шаг плана (если агент работает по плану). */
+    val currentPlanStep: String = "",
+    /** Статус чекпоинта: RUNNING пока цикл активен. */
+    val status: String = STATUS_RUNNING
+) {
+    companion object {
+        const val STATUS_RUNNING = "RUNNING"
+    }
+}
 
 data class MessageMatch(
     val sessionId: String,
@@ -312,7 +324,7 @@ interface ChatDao {
 
 @Database(
     entities = [SessionEntity::class, MessageEntity::class, CustomCommandEntity::class, ActiveAgentRunEntity::class],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class ChatDatabase : RoomDatabase() {
@@ -464,6 +476,19 @@ abstract class ChatDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v12 -> v13: расширение active_agent_runs полями turnId, completedToolCallsJson,
+         * currentPlanStep и status для точного восстановления без дублирования файловых операций.
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE active_agent_runs ADD COLUMN turnId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE active_agent_runs ADD COLUMN completedToolCallsJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE active_agent_runs ADD COLUMN currentPlanStep TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE active_agent_runs ADD COLUMN status TEXT NOT NULL DEFAULT 'RUNNING'")
+            }
+        }
+
         fun get(context: Context): ChatDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -482,7 +507,8 @@ abstract class ChatDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

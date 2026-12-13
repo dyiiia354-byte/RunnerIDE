@@ -139,6 +139,8 @@ data class AppSettings(
      * Значение приблизительное: точного токенайзера под каждую модель нет.
      */
     val contextBudgetChars: Int = DEFAULT_CONTEXT_BUDGET,
+    /** Порог заполнения контекстного окна (в процентах 50..95), при котором запускается автосжатие. */
+    val contextCompressionThresholdPercent: Int = DEFAULT_CONTEXT_COMPRESSION_THRESHOLD,
     /** Пользователь принял предупреждение о рисках при первом запуске. */
     val disclaimerAccepted: Boolean = false,
     /** Мастер первого запуска пройден или пропущен. */
@@ -278,6 +280,10 @@ data class AppSettings(
 
         /** Бюджет контекста в символах: под 128k-модели и выше. */
         val CONTEXT_BUDGET_PRESETS = listOf(300_000, 600_000, 1_200_000, 2_000_000)
+
+        /** Порог заполнения контекста (%) для автоматического сжатия. */
+        const val DEFAULT_CONTEXT_COMPRESSION_THRESHOLD = 75
+        val CONTEXT_COMPRESSION_THRESHOLD_PRESETS = listOf(60, 75, 85, 90)
 
         /** Варианты лимита токенов на ответ (0 = Авто / без лимита). */
         val MAX_OUTPUT_TOKENS_PRESETS = listOf(0, 1024, 2048, 4096, 8192)

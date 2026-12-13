@@ -269,6 +269,7 @@ internal fun ToolDispatcher.editFileImpl(
     return try {
         val backup = TrashStore.recordOverwrite(file)
         file.writeText(updated, Charsets.UTF_8)
+        if (backup != null) TrashStore.capturePostOpState(backup.id, file)
         recordFileReadSnapshot(file)
         buildString {
             append("resolved_path: ${file.absolutePath}\n")
@@ -319,6 +320,7 @@ internal fun ToolDispatcher.writeFileImpl(rawPath: String, content: String, appe
             val overwritten = file.exists() && file.isFile
             val backup = if (overwritten) TrashStore.recordOverwrite(file) else null
             file.writeText(content, Charsets.UTF_8)
+            if (backup != null) TrashStore.capturePostOpState(backup.id, file)
             recordFileReadSnapshot(file)
             buildString {
                 append("resolved_path: ${file.absolutePath}\n")
@@ -708,6 +710,7 @@ internal fun ToolDispatcher.copyFileImpl(rawSource: String, rawDest: String): St
             }
         } else {
             src.copyTo(dest, overwrite = true)
+            if (overwriteBackup != null) TrashStore.capturePostOpState(overwriteBackup.id, dest)
             val marker = when {
                 overwriteBackup != null -> TrashStore.markerLine(overwriteBackup.id, TrashStore.EntryKind.OVERWRITE) + "\n"
                 !destExisted -> TrashStore.recordCreate(dest)?.let { TrashStore.markerLine(it.id, TrashStore.EntryKind.CREATE) + "\n" }.orEmpty()

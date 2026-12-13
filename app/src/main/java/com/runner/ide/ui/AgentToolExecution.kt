@@ -107,6 +107,27 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
     val title = ToolDispatcher.actionTitle(call.name, call.arguments)
     _currentStatus.value = title
 
+    // Сохраняем минимальный Room-чекпоинт ПЕРЕД вызовом инструмента,
+    // чтобы при выгрузке процесса системой пользователь мог продолжить ход.
+    val checkpointUserPrompt = _messages.value.lastOrNull { it.role == MessageRole.USER }?.content?.take(300).orEmpty()
+    withContext(Dispatchers.IO) {
+        runCatching {
+            ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
+                ActiveAgentRunEntity(
+                    sessionId = sessionId,
+                    userPrompt = checkpointUserPrompt,
+                    stepIndex = currentRunStepIndex.coerceAtLeast(1),
+                    statusText = title,
+                    updatedAt = System.currentTimeMillis(),
+                    turnId = currentRunTurnId,
+                    completedToolCallsJson = currentRunCompletedToolsJson,
+                    currentPlanStep = currentRunPlanStep,
+                    status = ActiveAgentRunEntity.STATUS_RUNNING
+                )
+            )
+        }
+    }
+
     val messageId = UUID.randomUUID().toString()
     _messages.value = _messages.value + ChatMessage(
         id = messageId,
@@ -571,6 +592,34 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
         }
     )
     persistContext(sessionId)
+
+    // Фиксируем выполненный tool-call в Room-чекпоинте, чтобы при восстановлении
+    // после убийства процесса уже выполненные файловые операции не дублировались.
+    if (!declined) {
+        currentRunCompletedToolsJson = AgentRunCheckpointHelper.appendCompletedToolCall(
+            existingJson = currentRunCompletedToolsJson,
+            toolName = call.name,
+            argsJson = call.arguments,
+            succeeded = !isError
+        )
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ChatDatabase.get(getApplication()).chatDao().upsertActiveAgentRun(
+                    ActiveAgentRunEntity(
+                        sessionId = sessionId,
+                        userPrompt = checkpointUserPrompt,
+                        stepIndex = currentRunStepIndex.coerceAtLeast(1),
+                        statusText = title,
+                        updatedAt = System.currentTimeMillis(),
+                        turnId = currentRunTurnId,
+                        completedToolCallsJson = currentRunCompletedToolsJson,
+                        currentPlanStep = currentRunPlanStep,
+                        status = ActiveAgentRunEntity.STATUS_RUNNING
+                    )
+                )
+            }
+        }
+    }
 
     // Появилась обратимая операция - обновляем состояние для кнопки
     // «Отменить последнее» в шапке. Читаем журнал только когда он реально

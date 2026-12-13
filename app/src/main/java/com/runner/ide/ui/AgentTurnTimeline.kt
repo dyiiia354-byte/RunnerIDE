@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -865,12 +866,65 @@ internal fun AgentTurnView(
             }
         }
 
-        if (turnUndoIds.size >= 2 && onRollbackTurn != null && !isRunning) {
-            Box(modifier = Modifier.padding(start = 22.dp, top = 2.dp)) {
-                UndoTrashButton(
-                    label = "Откатить весь шаг (${turnUndoIds.size})",
-                    onClick = { onRollbackTurn(turnUndoIds) }
-                )
+        val turnFileChanges = remember(messages) {
+            messages.flatMap { it.fileChanges }
+        }
+        val distinctFiles = remember(turnFileChanges) {
+            turnFileChanges.map { it.path.substringAfterLast('/').ifBlank { it.displayPath } }.distinct()
+        }
+        val totalAdded = remember(turnFileChanges) { turnFileChanges.sumOf { it.linesAdded } }
+        val totalRemoved = remember(turnFileChanges) { turnFileChanges.sumOf { it.linesRemoved } }
+
+        if (turnUndoIds.isNotEmpty() && onRollbackTurn != null && !isRunning) {
+            Surface(
+                shape = RunnerShapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, top = 4.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val filesSummary = if (distinctFiles.isNotEmpty()) {
+                                val head = distinctFiles.take(3).joinToString(", ")
+                                val extra = distinctFiles.size - 3
+                                if (extra > 0) "$head +$extra" else head
+                            } else {
+                                "Операций: ${turnUndoIds.size}"
+                            }
+                            Text(
+                                text = filesSummary,
+                                fontSize = TypeScale.caption,
+                                fontFamily = RobotoMono,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (totalAdded > 0 || totalRemoved > 0) {
+                                Text(
+                                    text = "+$totalAdded / −$totalRemoved",
+                                    fontSize = 11.sp,
+                                    fontFamily = RobotoMono,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        UndoTrashButton(
+                            label = "Откатить задачу",
+                            onClick = { onRollbackTurn(turnUndoIds) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1699,6 +1753,9 @@ fun InterruptedTaskBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val completedCount = remember(run.completedToolCallsJson) {
+        AgentRunCheckpointHelper.parseCompletedToolCalls(run.completedToolCallsJson).size
+    }
     Surface(
         shape = RunnerShapes.medium,
         color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
@@ -1707,44 +1764,117 @@ fun InterruptedTaskBanner(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = RunnerIcons.RestartAlt,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Прерванная задача (шаг ${run.stepIndex})",
-                    fontSize = TypeScale.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.RestartAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(18.dp)
                 )
-                if (run.userPrompt.isNotBlank()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    val stepInfo = if (completedCount > 0) {
+                        "шаг ${run.stepIndex}, выполнено операций: $completedCount"
+                    } else {
+                        "шаг ${run.stepIndex}"
+                    }
                     Text(
-                        text = run.userPrompt.take(90),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                        maxLines = 1
+                        text = "Задача прервана системой ($stepInfo)",
+                        fontSize = TypeScale.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    val subtitle = run.currentPlanStep.ifBlank { run.userPrompt }.take(100)
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
-            TextButton(onClick = onResume) {
-                Text("Продолжить", fontSize = TypeScale.caption)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
-                Icon(
-                    imageVector = RunnerIcons.Close,
-                    contentDescription = "Скрыть",
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(15.dp)
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Отменить", fontSize = TypeScale.caption)
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Button(onClick = onResume) {
+                    Text("Продолжить", fontSize = TypeScale.caption)
+                }
             }
         }
     }
+}
+
+
+/**
+ * Диалог предупреждения о конфликте актуальности перед откатом задачи,
+ * если пользователь редактировал один или несколько файлов вручную после агента.
+ */
+@Composable
+fun RollbackConflictDialog(
+    confirmation: PendingRollbackConfirmation,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = confirmation.title,
+                fontSize = TypeScale.title,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Следующие файлы были изменены после хода агента. Откат перезапишет или удалит ручные правки:",
+                    fontSize = TypeScale.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                confirmation.conflicts.take(8).forEach { conflict ->
+                    Text(
+                        text = "• ${conflict.name} — ${conflict.reason}",
+                        fontSize = TypeScale.caption,
+                        fontFamily = RobotoMono,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (confirmation.conflicts.size > 8) {
+                    Text(
+                        text = "…и ещё ${confirmation.conflicts.size - 8}",
+                        fontSize = TypeScale.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text("Откатить всё равно")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
+    )
 }

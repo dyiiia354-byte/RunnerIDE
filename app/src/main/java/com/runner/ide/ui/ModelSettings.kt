@@ -331,6 +331,35 @@ internal fun AgentBehaviorSettings(viewModel: MainViewModel) {
 
             SettingsDivider()
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "Порог сжатия контекста",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "При достижении этого процента заполнения агент сжимает старые выводы инструментов и резюмирует ранние шаги.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.caption
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedChips(
+                    options = AppSettings.CONTEXT_COMPRESSION_THRESHOLD_PRESETS.map { pct ->
+                        pct to "$pct%"
+                    },
+                    selected = appSettings.contextCompressionThresholdPercent,
+                    onSelect = { viewModel.updateSettings(appSettings.copy(contextCompressionThresholdPercent = it)) }
+                )
+            }
+
+            SettingsDivider()
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -412,6 +412,7 @@ object SettingsBackupManager {
         put("shizukuEnabled", s.shizukuEnabled)
         put("allowRootShell", s.allowRootShell)
         put("contextBudgetChars", s.contextBudgetChars)
+        put("contextCompressionThresholdPercent", s.contextCompressionThresholdPercent)
         put("trashRetentionDays", s.trashRetentionDays)
         put("autoSpeakResponses", s.autoSpeakResponses)
         put("keepScreenOnWhileRunning", s.keepScreenOnWhileRunning)
@@ -511,6 +512,7 @@ object SettingsBackupManager {
             shizukuEnabled = o.optBoolean("shizukuEnabled", d.shizukuEnabled),
             allowRootShell = o.optBoolean("allowRootShell", d.allowRootShell),
             contextBudgetChars = o.optInt("contextBudgetChars", d.contextBudgetChars),
+            contextCompressionThresholdPercent = o.optInt("contextCompressionThresholdPercent", d.contextCompressionThresholdPercent).coerceIn(50, 95),
             trashRetentionDays = o.optInt("trashRetentionDays", d.trashRetentionDays),
             autoSpeakResponses = o.optBoolean("autoSpeakResponses", d.autoSpeakResponses),
             keepScreenOnWhileRunning = o.optBoolean("keepScreenOnWhileRunning", d.keepScreenOnWhileRunning),

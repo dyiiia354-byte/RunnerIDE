@@ -218,6 +218,7 @@ internal fun ChatTopBar(
     readOnlyMode: Boolean,
     contextChars: Int,
     contextBudgetChars: Int,
+    compressionThresholdPercent: Int = com.runner.ide.data.AppSettings.DEFAULT_CONTEXT_COMPRESSION_THRESHOLD,
     lastUndoable: TrashStore.TrashEntry?,
     onOpenDrawer: () -> Unit,
     onSelectEffort: (ReasoningEffort) -> Unit,
@@ -275,6 +276,7 @@ internal fun ChatTopBar(
             ContextUsageRingButton(
                 contextChars = contextChars,
                 contextBudgetChars = contextBudgetChars,
+                compressionThresholdPercent = compressionThresholdPercent,
                 onClick = onOpenUsageSheet
             )
             lastUndoable?.let { entry ->
@@ -539,14 +541,17 @@ internal fun ModelChip(
 internal fun ContextUsageRingButton(
     contextChars: Int,
     contextBudgetChars: Int,
+    compressionThresholdPercent: Int = com.runner.ide.data.AppSettings.DEFAULT_CONTEXT_COMPRESSION_THRESHOLD,
     onClick: () -> Unit
 ) {
     val budget = contextBudgetChars.coerceAtLeast(1)
     val fraction = (contextChars.toFloat() / budget.toFloat()).coerceIn(0f, 1f)
     val percent = (fraction * 100f).toInt()
+    val thresholdFraction = compressionThresholdPercent.coerceIn(50, 95) / 100f
+    val warnFraction = (thresholdFraction - 0.12f).coerceAtLeast(0.45f)
     val ringColor = when {
-        fraction >= 0.85f -> MaterialTheme.colorScheme.error
-        fraction >= 0.65f -> StatusWarning
+        fraction >= thresholdFraction -> MaterialTheme.colorScheme.error
+        fraction >= warnFraction -> StatusWarning
         else -> MaterialTheme.colorScheme.primary
     }
     Row(
@@ -571,7 +576,7 @@ internal fun ContextUsageRingButton(
         }
         Text(
             text = "$percent%",
-            color = if (fraction >= 0.65f) ringColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (fraction >= warnFraction) ringColor else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = TypeScale.micro,
             fontFamily = RobotoMono,
             maxLines = 1

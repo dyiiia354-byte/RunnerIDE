@@ -142,6 +142,17 @@ object FileChangeTracker {
     }
 
     /**
+     * Проверяет, были ли файлы чекпоинта изменены пользователем вручную после хода агента.
+     */
+    @Synchronized
+    fun detectCheckpointConflicts(checkpoint: TaskCheckpoint): List<TrashStore.RollbackConflict> {
+        val byGroup = TrashStore.detectGroupConflicts(checkpoint.groupId)
+        val byIds = TrashStore.detectConflicts(checkpoint.trashEntryIds)
+        val seen = mutableSetOf<String>()
+        return (byGroup + byIds).filter { seen.add(it.path) }
+    }
+
+    /**
      * Полный откат всех изменений чекпоинта одним вызовом.
      */
     @Synchronized

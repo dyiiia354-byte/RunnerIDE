@@ -167,6 +167,13 @@ data class AskUserRequest(
     val onAnswer: (answer: String?, skipped: Boolean) -> Unit
 )
 
+/** Предупреждение о конфликте при откате задачи: пользователь правил файл вручную после агента. */
+data class PendingRollbackConfirmation(
+    val title: String,
+    val conflicts: List<com.runner.ide.tools.TrashStore.RollbackConflict>,
+    val onConfirm: () -> Unit
+)
+
 data class ConnectionTestState(
     val isTesting: Boolean = false,
     val result: ConnectionTestResult? = null

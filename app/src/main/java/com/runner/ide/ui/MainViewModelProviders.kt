@@ -584,7 +584,7 @@ internal fun MainViewModel.resumeInterruptedRunImpl() {
             }
         }
         openSession(run.sessionId)
-        sendMessage("Продолжи прерванную задачу (остановились на шаге ${run.stepIndex}: ${run.statusText}): ${run.userPrompt}")
+        sendMessage(AgentRunCheckpointHelper.buildResumePrompt(run))
     }
 }
 

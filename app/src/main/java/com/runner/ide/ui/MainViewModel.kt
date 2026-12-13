@@ -344,6 +344,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal val _interruptedRun = MutableStateFlow<ActiveAgentRunEntity?>(null)
     val interruptedRun: StateFlow<ActiveAgentRunEntity?> = _interruptedRun.asStateFlow()
 
+    internal val _pendingRollbackConfirmation = MutableStateFlow<PendingRollbackConfirmation?>(null)
+    val pendingRollbackConfirmation: StateFlow<PendingRollbackConfirmation?> = _pendingRollbackConfirmation.asStateFlow()
+
+    /** Внутреннее состояние текущего хода для Room-чекпоинта прерванной задачи. */
+    @Volatile
+    internal var currentRunTurnId: String = ""
+    @Volatile
+    internal var currentRunStepIndex: Int = 0
+    @Volatile
+    internal var currentRunCompletedToolsJson: String = "[]"
+    @Volatile
+    internal var currentRunPlanStep: String = "" 
+
     internal val _skills = MutableStateFlow<List<SkillEntry>>(emptyList())
     val skills: StateFlow<List<SkillEntry>> = _skills.asStateFlow()
 
@@ -651,8 +664,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun purgeTrashOnStart() = purgeTrashOnStartImpl()
     fun restoreFromTrash(entryId: String) = restoreFromTrashImpl(entryId)
     fun acceptAiCheckpoint() = acceptAiCheckpointImpl()
-    fun rollbackAiCheckpoint(onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) = rollbackAiCheckpointImpl(onCompleted)
-    fun rollbackTurnOperations(entryIds: List<String>, onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) = rollbackTurnOperationsImpl(entryIds, onCompleted)
+    fun rollbackAiCheckpoint(force: Boolean = false, onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) = rollbackAiCheckpointImpl(force, onCompleted)
+    fun rollbackTurnOperations(entryIds: List<String>, force: Boolean = false, onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) = rollbackTurnOperationsImpl(entryIds, force, onCompleted)
+    fun confirmPendingRollback() {
+        val pending = _pendingRollbackConfirmation.value ?: return
+        _pendingRollbackConfirmation.value = null
+        pending.onConfirm()
+    }
+    fun dismissPendingRollback() {
+        _pendingRollbackConfirmation.value = null
+    }
     fun compressContextNow() = compressContextNowImpl()
     fun restoreAllFromTrash() = restoreAllFromTrashImpl()
     fun emptyTrash() = emptyTrashImpl()

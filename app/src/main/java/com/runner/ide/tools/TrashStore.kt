@@ -103,7 +103,11 @@ object TrashStore {
         val sizeBytes: Long,
         val fileCount: Int,
         val currentPath: String,
-        val storedInTrash: Boolean
+        val storedInTrash: Boolean,
+        /** Размер файла сразу после хода агента (для проверки ручных правок перед откатом). */
+        val postOpSizeBytes: Long = -1L,
+        /** Время последней модификации файла сразу после хода агента. */
+        val postOpLastModified: Long = 0L
     )
 
     data class TrashEntry(
@@ -150,6 +154,15 @@ object TrashStore {
         val failed: Int,
         /** Объекты, которым при возврате пришлось дать новое имя (место было занято). */
         val renamedTo: List<String>
+    )
+
+    /** Конфликт актуальности перед откатом: пользователь правил файл вручную после хода агента. */
+    data class RollbackConflict(
+        val entryId: String,
+        val path: String,
+        val name: String,
+        val kind: EntryKind,
+        val reason: String
     )
 
     /** Ссылка на запись, которую можно откатить, из вывода инструмента. */
@@ -386,7 +399,9 @@ object TrashStore {
                 sizeBytes = if (destination.isFile) destination.length() else 0L,
                 fileCount = if (destination.isFile) 1 else 0,
                 currentPath = destination.absolutePath,
-                storedInTrash = false
+                storedInTrash = false,
+                postOpSizeBytes = if (destination.isFile) destination.length() else -1L,
+                postOpLastModified = if (destination.isFile) destination.lastModified() else 0L
             )
         }
 
@@ -487,7 +502,9 @@ object TrashStore {
             sizeBytes = if (file.isFile) file.length() else 0L,
             fileCount = if (file.isFile) 1 else 0,
             currentPath = file.absolutePath,
-            storedInTrash = false
+            storedInTrash = false,
+            postOpSizeBytes = if (file.isFile) file.length() else -1L,
+            postOpLastModified = if (file.isFile) file.lastModified() else 0L
         )
         val entry = TrashEntry(
             id = newEntryId(),
@@ -502,6 +519,154 @@ object TrashStore {
         manifest.add(0, entry)
         if (!writeManifest(manifest)) return null
         return entry
+    }
+
+    /**
+     * Фиксирует состояние файла (размер и lastModified) сразу ПОСЛЕ завершения
+     * перезаписи агентом. Используется перед откатом, чтобы не затереть ручные
+     * правки пользователя без предупреждения.
+     */
+    @Synchronized
+    fun capturePostOpState(entryId: String, file: File): Boolean {
+        if (entryId.isBlank() || !file.isFile) return false
+        val manifest = when (val read = readManifestResult()) {
+            is ManifestRead.Ok -> read.entries
+            ManifestRead.ReadError -> return false
+        }
+        val targetPath = file.absolutePath
+        val postSize = file.length()
+        val postMod = file.lastModified()
+        var updatedAny = false
+        val next = manifest.map { entry ->
+            if (entry.id != entryId) {
+                entry
+            } else {
+                val updatedItems = entry.items.map { item ->
+                    if (item.originalPath == targetPath || item.currentPath == targetPath) {
+                        updatedAny = true
+                        item.copy(postOpSizeBytes = postSize, postOpLastModified = postMod)
+                    } else {
+                        item
+                    }
+                }
+                entry.copy(items = updatedItems)
+            }
+        }
+        if (!updatedAny) return false
+        return writeManifest(next)
+    }
+
+    /**
+     * Проверяет актуальность файлов для указанных записей корзины перед откатом.
+     * Возвращает список конфликтов, если пользователь изменил, удалил или пересоздал
+     * файл вручную после хода агента.
+     */
+    @Synchronized
+    fun detectConflicts(entryIds: List<String>): List<RollbackConflict> {
+        val idSet = entryIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (idSet.isEmpty()) return emptyList()
+        val manifest = when (val read = readManifestResult()) {
+            is ManifestRead.Ok -> read.entries
+            ManifestRead.ReadError -> return emptyList()
+        }
+        return detectConflictsForEntries(manifest.filter { it.id in idSet })
+    }
+
+    /** Проверяет конфликты актуальности для всей группы операций [groupId]. */
+    @Synchronized
+    fun detectGroupConflicts(groupId: String): List<RollbackConflict> {
+        if (groupId.isBlank()) return emptyList()
+        return detectConflictsForEntries(listByGroup(groupId))
+    }
+
+    /** Проверяет конфликты актуальности для конкретного хода агента [turnId]. */
+    @Synchronized
+    fun detectTurnConflicts(turnId: String): List<RollbackConflict> {
+        if (turnId.isBlank()) return emptyList()
+        return detectConflictsForEntries(listByTurn(turnId))
+    }
+
+    private fun detectConflictsForEntries(entries: List<TrashEntry>): List<RollbackConflict> {
+        if (entries.isEmpty()) return emptyList()
+        val conflicts = mutableListOf<RollbackConflict>()
+        val seenPaths = mutableSetOf<String>()
+        // Записи идут от новых к старым: для одного пути проверяем самое свежее
+        // пост-операционное состояние агента (первое в списке).
+        entries.forEach { entry ->
+            entry.items.forEach { item ->
+                val checkPath = when (entry.kind) {
+                    EntryKind.OVERWRITE, EntryKind.DELETE -> item.originalPath
+                    EntryKind.CREATE, EntryKind.MOVE -> item.currentPath
+                }
+                if (!seenPaths.add(checkPath)) return@forEach
+                val file = File(checkPath)
+                when (entry.kind) {
+                    EntryKind.OVERWRITE -> {
+                        if (item.postOpSizeBytes >= 0L && item.postOpLastModified > 0L) {
+                            when {
+                                !file.exists() -> conflicts += RollbackConflict(
+                                    entryId = entry.id,
+                                    path = checkPath,
+                                    name = item.name,
+                                    kind = entry.kind,
+                                    reason = "файл удалён вручную после правки агента"
+                                )
+                                file.length() != item.postOpSizeBytes || file.lastModified() != item.postOpLastModified ->
+                                    conflicts += RollbackConflict(
+                                        entryId = entry.id,
+                                        path = checkPath,
+                                        name = item.name,
+                                        kind = entry.kind,
+                                        reason = "файл изменён вручную после правки агента"
+                                    )
+                            }
+                        }
+                    }
+                    EntryKind.CREATE -> {
+                        if (!item.isDirectory && item.postOpSizeBytes >= 0L && item.postOpLastModified > 0L) {
+                            if (file.exists() &&
+                                (file.length() != item.postOpSizeBytes || file.lastModified() != item.postOpLastModified)
+                            ) {
+                                conflicts += RollbackConflict(
+                                    entryId = entry.id,
+                                    path = checkPath,
+                                    name = item.name,
+                                    kind = entry.kind,
+                                    reason = "созданный файл изменён вручную после хода агента"
+                                )
+                            }
+                        }
+                    }
+                    EntryKind.MOVE -> {
+                        if (!item.isDirectory && item.postOpSizeBytes >= 0L && item.postOpLastModified > 0L) {
+                            if (file.exists() &&
+                                (file.length() != item.postOpSizeBytes || file.lastModified() != item.postOpLastModified)
+                            ) {
+                                conflicts += RollbackConflict(
+                                    entryId = entry.id,
+                                    path = checkPath,
+                                    name = item.name,
+                                    kind = entry.kind,
+                                    reason = "перемещённый файл изменён вручную после хода агента"
+                                )
+                            }
+                        }
+                    }
+                    EntryKind.DELETE -> {
+                        if (file.exists()) {
+                            conflicts += RollbackConflict(
+                                entryId = entry.id,
+                                path = checkPath,
+                                name = item.name,
+                                kind = entry.kind,
+                                reason = "на месте удалённого файла уже создан новый файл"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return conflicts
     }
 
     // --- Откат ---
@@ -1022,7 +1187,9 @@ object TrashStore {
                         sizeBytes = itemObj.optLong("sizeBytes", 0L),
                         fileCount = itemObj.optInt("fileCount", 1),
                         currentPath = currentPath,
-                        storedInTrash = stored
+                        storedInTrash = stored,
+                        postOpSizeBytes = itemObj.optLong("postOpSizeBytes", -1L),
+                        postOpLastModified = itemObj.optLong("postOpLastModified", 0L)
                     )
                 }
                 if (items.isEmpty()) return@entryLoop null
@@ -1073,6 +1240,8 @@ object TrashStore {
                         put("fileCount", item.fileCount)
                         put("currentPath", item.currentPath)
                         put("storedInTrash", item.storedInTrash)
+                        if (item.postOpSizeBytes >= 0L) put("postOpSizeBytes", item.postOpSizeBytes)
+                        if (item.postOpLastModified > 0L) put("postOpLastModified", item.postOpLastModified)
                     }
                 )
             }

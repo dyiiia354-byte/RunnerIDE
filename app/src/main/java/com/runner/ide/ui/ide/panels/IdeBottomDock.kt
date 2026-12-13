@@ -404,15 +404,34 @@ internal fun IdeAiReviewBar(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(14.dp)
             )
-            Text(
-                text = summaryText,
-                fontSize = TypeScale.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = summaryText,
+                    fontSize = TypeScale.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val affectedNames = remember(checkpoint) {
+                    checkpoint?.changes
+                        ?.map { it.path.substringAfterLast('/').ifBlank { it.displayPath } }
+                        ?.distinct()
+                        .orEmpty()
+                }
+                if (affectedNames.isNotEmpty()) {
+                    val preview = affectedNames.take(3).joinToString(", ") +
+                        if (affectedNames.size > 3) " +${affectedNames.size - 3}" else ""
+                    Text(
+                        text = preview,
+                        fontSize = 10.sp,
+                        fontFamily = RobotoMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             if (checkpoint == null) {
                 IconButton(onClick = onDismiss, modifier = Modifier.size(22.dp)) {
                     Icon(
@@ -477,7 +496,7 @@ internal fun IdeAiReviewBar(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Откатить правки AI",
+                            text = "Откатить задачу",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onErrorContainer

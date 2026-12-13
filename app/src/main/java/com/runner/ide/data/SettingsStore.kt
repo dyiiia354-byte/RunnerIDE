@@ -147,6 +147,7 @@ class SettingsStore(context: Context) {
             prefs[P_SHIZUKU_ENABLED] = settings.shizukuEnabled
             prefs[P_ALLOW_ROOT_SHELL] = settings.allowRootShell
             prefs[P_CONTEXT_BUDGET] = settings.contextBudgetChars
+            prefs[P_CONTEXT_COMPRESSION_THRESHOLD] = settings.contextCompressionThresholdPercent.coerceIn(50, 95)
             prefs[P_TRASH_RETENTION_DAYS] = settings.trashRetentionDays
             prefs[P_AUTO_SPEAK] = settings.autoSpeakResponses
             prefs[P_KEEP_SCREEN_ON] = settings.keepScreenOnWhileRunning
@@ -360,6 +361,7 @@ class SettingsStore(context: Context) {
             shizukuEnabled = prefs[P_SHIZUKU_ENABLED] ?: false,
             allowRootShell = prefs[P_ALLOW_ROOT_SHELL] ?: false,
             contextBudgetChars = prefs[P_CONTEXT_BUDGET] ?: AppSettings.DEFAULT_CONTEXT_BUDGET,
+            contextCompressionThresholdPercent = (prefs[P_CONTEXT_COMPRESSION_THRESHOLD] ?: AppSettings.DEFAULT_CONTEXT_COMPRESSION_THRESHOLD).coerceIn(50, 95),
             trashRetentionDays = prefs[P_TRASH_RETENTION_DAYS] ?: AppSettings.DEFAULT_TRASH_RETENTION_DAYS,
             autoSpeakResponses = prefs[P_AUTO_SPEAK] ?: false,
             keepScreenOnWhileRunning = prefs[P_KEEP_SCREEN_ON] ?: true,
@@ -509,6 +511,7 @@ class SettingsStore(context: Context) {
         private val P_SHIZUKU_ENABLED = booleanPreferencesKey(KEY_SHIZUKU_ENABLED)
         private val P_ALLOW_ROOT_SHELL = booleanPreferencesKey(KEY_ALLOW_ROOT_SHELL)
         private val P_CONTEXT_BUDGET = intPreferencesKey(KEY_CONTEXT_BUDGET)
+        private val P_CONTEXT_COMPRESSION_THRESHOLD = intPreferencesKey("context_compression_threshold_pct")
         private val P_TRASH_RETENTION_DAYS = intPreferencesKey(KEY_TRASH_RETENTION_DAYS)
         private val P_AUTO_SPEAK = booleanPreferencesKey(KEY_AUTO_SPEAK)
         private val P_KEEP_SCREEN_ON = booleanPreferencesKey(KEY_KEEP_SCREEN_ON)

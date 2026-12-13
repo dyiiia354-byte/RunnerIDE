@@ -170,9 +170,25 @@ internal fun MainViewModel.acceptAiCheckpointImpl() {
 /**
  * Полностью откатывает группу изменений последнего AI-чекпоинта одним нажатием.
  */
-internal fun MainViewModel.rollbackAiCheckpointImpl(onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) {
+internal fun MainViewModel.rollbackAiCheckpointImpl(
+    force: Boolean = false,
+    onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}
+) {
     val checkpoint = _activeAiCheckpoint.value ?: return
     viewModelScope.launch {
+        if (!force) {
+            val conflicts = withContext(Dispatchers.IO) {
+                FileChangeTracker.detectCheckpointConflicts(checkpoint)
+            }
+            if (conflicts.isNotEmpty()) {
+                _pendingRollbackConfirmation.value = PendingRollbackConfirmation(
+                    title = "Файлы изменены вручную после хода агента",
+                    conflicts = conflicts,
+                    onConfirm = { rollbackAiCheckpoint(force = true, onCompleted = onCompleted) }
+                )
+                return@launch
+            }
+        }
         val outcome = withContext(Dispatchers.IO) {
             FileChangeTracker.rollbackTaskCheckpoint(checkpoint)
         }
@@ -205,10 +221,27 @@ internal fun MainViewModel.rollbackAiCheckpointImpl(onCompleted: (TrashStore.Res
  * Откатывает все файловые операции одного хода агента одной кнопкой
  * в обратном хронологическом порядке.
  */
-internal fun MainViewModel.rollbackTurnOperationsImpl(entryIds: List<String>, onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}) {
+internal fun MainViewModel.rollbackTurnOperationsImpl(
+    entryIds: List<String>,
+    force: Boolean = false,
+    onCompleted: (TrashStore.RestoreOutcome) -> Unit = {}
+) {
     val uniqueIds = entryIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     if (uniqueIds.isEmpty()) return
     viewModelScope.launch {
+        if (!force) {
+            val conflicts = withContext(Dispatchers.IO) {
+                TrashStore.detectConflicts(uniqueIds)
+            }
+            if (conflicts.isNotEmpty()) {
+                _pendingRollbackConfirmation.value = PendingRollbackConfirmation(
+                    title = "Файлы изменены вручную после хода агента",
+                    conflicts = conflicts,
+                    onConfirm = { rollbackTurnOperations(uniqueIds, force = true, onCompleted = onCompleted) }
+                )
+                return@launch
+            }
+        }
         val outcome = withContext(Dispatchers.IO) {
             var restored = 0
             var failed = 0
@@ -286,7 +319,8 @@ internal suspend fun MainViewModel.summarizeOlderContextIfNeeded(
     if (budget <= 0) return false
     val currentChars = currentContextChars()
     _contextChars.value = currentChars
-    val threshold = (budget * 0.78).toInt()
+    val thresholdFraction = _settings.value.contextCompressionThresholdPercent.coerceIn(50, 95) / 100.0
+    val threshold = (budget * thresholdFraction).toInt()
     if (!force && currentChars < threshold) return false
 
     val total = conversationJson.length()

@@ -110,6 +110,14 @@ fun IdeScreen(
     val isAiRunning by mainViewModel.isRunning.collectAsState()
     val aiStatus by mainViewModel.currentStatus.collectAsState()
     val activeAiCheckpoint by mainViewModel.activeAiCheckpoint.collectAsState()
+    val pendingRollbackConfirmation by mainViewModel.pendingRollbackConfirmation.collectAsState()
+    pendingRollbackConfirmation?.let { pending ->
+        com.runner.ide.ui.RollbackConflictDialog(
+            confirmation = pending,
+            onConfirm = { mainViewModel.confirmPendingRollback() },
+            onDismiss = { mainViewModel.dismissPendingRollback() }
+        )
+    }
 
     var showFolderSheet by remember { mutableStateOf(false) }
     var showLocalhostDialog by remember { mutableStateOf(false) }
