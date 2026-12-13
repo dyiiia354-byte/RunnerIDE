@@ -461,18 +461,46 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare release notes
+        id: notes
+        if: steps.build.outcome == 'success' && steps.build.outputs.release_built == 'true' && steps.verify.outcome == 'success' && github.ref == 'refs/heads/main'
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          CUSTOM_NOTES="docs/releases/${TAG}.md"
+          OUT_NOTES="$RUNNER_TEMP/release-notes.md"
+          if [ -f "$CUSTOM_NOTES" ] && [ -s "$CUSTOM_NOTES" ]; then
+            cp "$CUSTOM_NOTES" "$OUT_NOTES"
+            if ! grep -q ".sha256" "$OUT_NOTES"; then
+              {
+                echo ""
+                echo "---"
+                echo "APK подписан ключом проекта и устанавливается поверх предыдущих версий."
+                echo "Рядом лежит \`.sha256\` — сверьте его после скачивания."
+              } >> "$OUT_NOTES"
+            fi
+            echo "body_path=$OUT_NOTES" >> "$GITHUB_OUTPUT"
+            echo "generate_notes=false" >> "$GITHUB_OUTPUT"
+            echo "Используются структурированные релиз-ноты из $CUSTOM_NOTES"
+          else
+            cat <<'EOF' > "$OUT_NOTES"
+          Автоматическая сборка APK мобильной AI-IDE Runner IDE (ответвление экосистемы Runner) для Android.
+
+          APK подписан ключом проекта и устанавливается поверх предыдущих версий.
+          Рядом лежит `.sha256` — сверьте его после скачивания.
+          EOF
+            echo "body_path=$OUT_NOTES" >> "$GITHUB_OUTPUT"
+            echo "generate_notes=true" >> "$GITHUB_OUTPUT"
+            echo "Файл $CUSTOM_NOTES не найден — используется автогенерация релиз-нотов."
+          fi
+
       - name: Create GitHub Release
         if: steps.build.outcome == 'success' && steps.build.outputs.release_built == 'true' && steps.verify.outcome == 'success' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: "Runner IDE ${{ steps.ver.outputs.tag }}"
-          generate_release_notes: true
-          body: |
-            Автоматическая сборка APK мобильной AI-IDE Runner IDE (ответвление экосистемы Runner) для Android.
-
-            APK подписан ключом проекта и устанавливается поверх предыдущих версий.
-            Рядом лежит `.sha256` — сверьте его после скачивания.
+          generate_release_notes: ${{ steps.notes.outputs.generate_notes == 'true' }}
+          body_path: ${{ steps.notes.outputs.body_path }}
           files: |
             app/build/outputs/apk/release/RunnerIDE-*.apk
             app/build/outputs/apk/release/*.sha256

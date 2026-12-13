@@ -119,9 +119,24 @@ object SettingsBackupManager {
         }
         val iterations = root.optInt("iterations", KDF_ITERATIONS).coerceIn(10_000, 1_000_000)
         val decoder = Base64.getDecoder()
-        val salt = decoder.decode(root.getString("salt"))
-        val iv = decoder.decode(root.getString("iv"))
-        val ciphertext = decoder.decode(root.getString("ciphertext"))
+        val salt = try {
+            decoder.decode(root.getString("salt"))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Файл бэкапа повреждён (некорректная соль)", e)
+        }
+        val iv = try {
+            decoder.decode(root.getString("iv"))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Файл бэкапа повреждён (некорректный IV)", e)
+        }
+        val ciphertext = try {
+            decoder.decode(root.getString("ciphertext"))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Файл бэкапа повреждён (некорректные данные)", e)
+        }
+        if (salt.isEmpty() || iv.size != IV_BYTES || ciphertext.size < (GCM_TAG_BITS / 8)) {
+            throw IllegalArgumentException("Файл бэкапа повреждён или усечён")
+        }
 
         val key = deriveKey(password, salt, iterations)
         val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)

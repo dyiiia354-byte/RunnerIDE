@@ -701,6 +701,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveProvider(provider: Provider) = saveProviderImpl(provider)
     fun checkProviderBalance(provider: Provider, onResult: (ProviderBalanceResult) -> Unit) = checkProviderBalanceImpl(provider, onResult)
     fun connectProviderForOnboarding(provider: Provider, baseUrl: String, apiKey: String, onResult: (Boolean, String) -> Unit) = connectProviderForOnboardingImpl(provider, baseUrl, apiKey, onResult)
+    fun testOnboardingConnection(baseUrl: String, apiKey: String, providerName: String, onResult: (ConnectionTestResult) -> Unit) = testOnboardingConnectionImpl(baseUrl, apiKey, providerName, onResult)
     fun testOnboardingModel(provider: Provider, model: String, onResult: (Boolean, String) -> Unit) = testOnboardingModelImpl(provider, model, onResult)
     fun deleteProvider(providerId: String) = deleteProviderImpl(providerId)
     fun setReasoningEffort(effort: ReasoningEffort) = setReasoningEffortImpl(effort)

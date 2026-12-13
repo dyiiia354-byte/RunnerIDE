@@ -277,6 +277,42 @@ internal fun MainViewModel.connectProviderForOnboardingImpl(
     }
 }
 
+/** Мгновенная проверка соединения и ключа в мастере первого запуска с возвратом [ConnectionTestResult]. */
+internal fun MainViewModel.testOnboardingConnectionImpl(
+    baseUrl: String,
+    apiKey: String,
+    providerName: String,
+    onResult: (ConnectionTestResult) -> Unit
+) {
+    val cleanUrl = baseUrl.trim()
+    val cleanKey = apiKey.trim()
+    if (cleanUrl.isBlank() || cleanKey.isBlank()) {
+        onResult(
+            ConnectionTestResult(
+                isSuccess = false,
+                isReachable = false,
+                statusCode = null,
+                latencyMs = 0L,
+                message = if (cleanUrl.isBlank()) "Укажите Base URL" else "Вставьте API-ключ",
+                targetEndpoint = cleanUrl
+            )
+        )
+        return
+    }
+    viewModelScope.launch {
+        val current = _settings.value
+        val targetUrl = current.reverseProxyUrl.ifBlank { cleanUrl }
+        val result = apiClient.testConnection(
+            targetUrl = targetUrl,
+            apiKey = cleanKey,
+            timeoutSeconds = current.connectTimeoutSeconds,
+            customHeaders = current.customHeaders,
+            providerName = providerName.ifBlank { "API" }
+        )
+        onResult(result)
+    }
+}
+
 internal fun MainViewModel.onboardingConnectionMessage(error: Throwable): String {
     return onboardingConnectionMessage(error.localizedMessage.orEmpty())
 }
