@@ -103,7 +103,7 @@ class OpenAIClient {
         apiKey: String,
         modelName: String,
         messages: JSONArray,
-        reverseProxyUrl: String = "",
+        providerName: String = "",
         timeoutSeconds: Int = 60,
         connectTimeoutSeconds: Int = 15,
         responseTimeoutSeconds: Int = timeoutSeconds,
@@ -462,7 +462,7 @@ class OpenAIClient {
         apiKey = apiKey,
         timeoutSeconds = timeoutSeconds,
         customHeaders = customHeaders,
-        reverseProxyUrl = reverseProxyUrl
+        providerName = providerName
     )
 
     internal fun captureRateLimits(response: Response, providerBaseHost: String?) {
@@ -582,7 +582,7 @@ class OpenAIClient {
             liveMode: Boolean,
             forceThinking: Boolean,
             reasoningEffort: ReasoningEffort?
-        ): RequestReasoningDecision = OpenAIProviderRules.resolveRequestReasoning(
+        ): OpenAIProviderRules.RequestReasoningDecision = OpenAIProviderRules.resolveRequestReasoning(
             isDirectOfficialDeepSeek = isDirectOfficialDeepSeek,
             allowThinking = allowThinking,
             isOpenRouterHost = isOpenRouterHost,

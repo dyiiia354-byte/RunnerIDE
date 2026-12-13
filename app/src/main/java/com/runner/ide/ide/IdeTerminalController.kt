@@ -145,7 +145,7 @@ internal class IdeTerminalController(private val vm: IdeViewModel) {
 
         // Останавливаем предыдущую запущенную команду перед стартом новой
         stopTerminalCommand()
-        githubAuthJob?.cancel()
+        vm.cancelGitHubDeviceLogin()
         commandJob?.cancel()
         stopRequested.set(false)
 
