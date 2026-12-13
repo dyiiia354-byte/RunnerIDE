@@ -888,42 +888,42 @@ internal fun AgentTurnView(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val filesSummary = if (distinctFiles.isNotEmpty()) {
+                        val head = distinctFiles.take(3).joinToString(", ")
+                        val extra = distinctFiles.size - 3
+                        if (extra > 0) "$head +$extra" else head
+                    } else {
+                        "Операций: ${turnUndoIds.size}"
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val filesSummary = if (distinctFiles.isNotEmpty()) {
-                                val head = distinctFiles.take(3).joinToString(", ")
-                                val extra = distinctFiles.size - 3
-                                if (extra > 0) "$head +$extra" else head
-                            } else {
-                                "Операций: ${turnUndoIds.size}"
-                            }
-                            Text(
-                                text = filesSummary,
-                                fontSize = TypeScale.caption,
-                                fontFamily = RobotoMono,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (totalAdded > 0 || totalRemoved > 0) {
-                                Text(
-                                    text = "+$totalAdded / −$totalRemoved",
-                                    fontSize = 11.sp,
-                                    fontFamily = RobotoMono,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        UndoTrashButton(
-                            label = "Откатить задачу",
-                            onClick = { onRollbackTurn(turnUndoIds) }
+                        Text(
+                            text = filesSummary,
+                            fontSize = TypeScale.caption,
+                            fontFamily = RobotoMono,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (totalAdded > 0 || totalRemoved > 0) {
+                            Text(
+                                text = "+$totalAdded / −$totalRemoved",
+                                fontSize = 11.sp,
+                                fontFamily = RobotoMono,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
+                    UndoTrashButton(
+                        label = "Откатить задачу",
+                        onClick = { onRollbackTurn(turnUndoIds) }
+                    )
                 }
             }
         }
