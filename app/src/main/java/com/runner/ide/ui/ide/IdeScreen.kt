@@ -1,5 +1,7 @@
 package com.runner.ide.ui.ide
 
+import android.util.Log
+
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -1168,7 +1170,9 @@ private fun IdeQuickOpenDialog(
     LaunchedEffect(Unit) {
         try {
             focusRequester.requestFocus()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Поле поиска могло быть закрыто до завершения композиции
+            Log.d("IdeScreen", "Не удалось запросить фокус для поля поиска", e)
         }
     }
 

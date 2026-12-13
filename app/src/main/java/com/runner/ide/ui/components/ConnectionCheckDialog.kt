@@ -1,5 +1,7 @@
 package com.runner.ide.ui.components
 
+import android.util.Log
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,12 +66,15 @@ fun ConnectionCheckDialog(
             }
             try {
                 manager.registerDefaultNetworkCallback(callback)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.d("ConnectionCheckDialog", "Не удалось подписаться на события сети", e)
             }
             onDispose {
                 try {
                     manager.unregisterNetworkCallback(callback)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    // Callback мог быть не зарегистрирован на старых прошивках или при ошибке выше
+                    Log.d("ConnectionCheckDialog", "Не удалось отписать NetworkCallback", e)
                 }
             }
         }

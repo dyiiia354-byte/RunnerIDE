@@ -257,7 +257,11 @@ object ImageUtils {
         } catch (e: Exception) {
             0
         } finally {
-            try { input?.close() } catch (_: Exception) {}
+            try {
+                input?.close()
+            } catch (_: Exception) {
+                // Поток уже закрыт при освобождении ресурса
+            }
         }
     }
 }

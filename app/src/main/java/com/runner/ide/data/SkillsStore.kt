@@ -181,16 +181,11 @@ object SkillsStore {
         return firstLine.take(140).ifBlank { "Пользовательский скилл SKILL.md" }
     }
 
-    private fun disabledIds(context: Context): Set<String> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_DISABLED_IDS, emptySet()).orEmpty()
-    }
+    private fun disabledIds(context: Context): Set<String> =
+        SettingsStore(context).getDisabledSkillIds()
 
     fun setSkillEnabled(context: Context, skillId: String, enabled: Boolean) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val updated = HashSet(prefs.getStringSet(KEY_DISABLED_IDS, emptySet()).orEmpty())
-        if (enabled) updated.remove(skillId) else updated.add(skillId)
-        prefs.edit().putStringSet(KEY_DISABLED_IDS, updated).apply()
+        SettingsStore(context).setSkillEnabled(skillId, enabled)
     }
 
     /**

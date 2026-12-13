@@ -155,7 +155,7 @@ internal const val WEB_PREVIEW_CONSOLE_HOOK_JS = """
     try {
       var msg = Array.prototype.slice.call(arguments).map(formatArg).join(' ');
       bridge.report('ERROR', msg, window.location ? window.location.href : '', 0, extractStack(arguments));
-    } catch (e) {}
+    } catch (e) { /* Ошибка моста не должна прерывать console.error страницы */ }
     if (origError) return origError.apply(console, arguments);
   };
   var origWarn = console.warn;
@@ -163,7 +163,7 @@ internal const val WEB_PREVIEW_CONSOLE_HOOK_JS = """
     try {
       var msg = Array.prototype.slice.call(arguments).map(formatArg).join(' ');
       bridge.report('WARN', msg, window.location ? window.location.href : '', 0, extractStack(arguments));
-    } catch (e) {}
+    } catch (e) { /* Ошибка моста не должна прерывать console.warn страницы */ }
     if (origWarn) return origWarn.apply(console, arguments);
   };
   var prevOnError = window.onerror;
@@ -173,7 +173,7 @@ internal const val WEB_PREVIEW_CONSOLE_HOOK_JS = """
       var msg = String(message || 'Uncaught error');
       if (colno && colno > 0) msg += ' (col ' + colno + ')';
       bridge.report('ERROR', msg, source ? String(source) : '', lineno || 0, stack);
-    } catch (e) {}
+    } catch (e) { /* Изолируем сбой моста внутри window.onerror */ }
     if (typeof prevOnError === 'function') {
       return prevOnError.apply(this, arguments);
     }
@@ -185,7 +185,7 @@ internal const val WEB_PREVIEW_CONSOLE_HOOK_JS = """
       var msg = 'Unhandled Promise Rejection: ' + formatArg(reason);
       var stack = (reason && reason.stack) ? String(reason.stack) : '';
       bridge.report('ERROR', msg, window.location ? window.location.href : '', 0, stack);
-    } catch (e) {}
+    } catch (e) { /* Изолируем сбой моста внутри unhandledrejection */ }
   });
 })();
 """

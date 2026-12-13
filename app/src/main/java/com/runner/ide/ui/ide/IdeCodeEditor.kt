@@ -1,5 +1,7 @@
 package com.runner.ide.ui.ide
 
+import android.util.Log
+
 import android.graphics.Typeface
 import android.view.ViewGroup
 import androidx.compose.foundation.BorderStroke
@@ -163,11 +165,13 @@ fun IdeCodeEditor(
             syncState.editor?.let { editor ->
                 try {
                     editor.searcher.stopSearch()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.d("IdeCodeEditor", "Поиск в Sora Editor уже остановлен при освобождении", e)
                 }
                 try {
                     editor.setEditorLanguage(EmptyLanguage())
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.d("IdeCodeEditor", "Не удалось сбросить язык Sora Editor при освобождении", e)
                 }
                 editor.release()
             }
@@ -333,7 +337,8 @@ fun IdeCodeEditor(
                             } else {
                                 editor.searcher.stopSearch()
                             }
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            Log.d("IdeCodeEditor", "Ошибка обновления поиска в Sora Editor", e)
                         }
                     }
                 }

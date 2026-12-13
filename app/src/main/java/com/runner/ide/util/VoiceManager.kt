@@ -359,7 +359,9 @@ class VoiceManager(private val context: Context) {
                     }
                 }.thenBy { it.displayName }
             )
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.d(TAG, "Не удалось получить список голосов TTS", e)
+        }
     }
 
     private fun initTts() {
@@ -372,7 +374,10 @@ class VoiceManager(private val context: Context) {
         // каждом повторе инициализации и держали службу синтеза живой.
         try {
             tts?.shutdown()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            // Движок TTS мог быть уже остановлен системой
+            Log.d(TAG, "Повторное закрытие TTS при переинициализации", e)
+        }
         tts = null
         isTtsReady = false
 
@@ -568,7 +573,10 @@ class VoiceManager(private val context: Context) {
     private fun stopSpeakingInternal() {
         try {
             tts?.stop()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            // Движок TTS мог быть уже остановлен системой
+            Log.d(TAG, "Остановка неактивного TTS", e)
+        }
         clearActiveSpeechState()
     }
 
@@ -580,7 +588,10 @@ class VoiceManager(private val context: Context) {
             pendingSpeech = null
             try {
                 tts?.shutdown()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                // Движок TTS мог быть уже освобождён системой
+                Log.d(TAG, "Освобождение TTS при очистке VoiceManager", e)
+            }
             tts = null
             isTtsReady = false
             isTtsInitializing = false

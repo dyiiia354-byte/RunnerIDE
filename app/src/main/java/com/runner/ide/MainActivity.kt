@@ -137,10 +137,10 @@ class MainActivity : ComponentActivity() {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        val prefs = getSharedPreferences("runner_permissions", Context.MODE_PRIVATE)
-        val requestedOnce = prefs.getBoolean("initial_permissions_requested", false)
+        val settingsStore = com.runner.ide.data.SettingsStore(this)
+        val requestedOnce = settingsStore.isInitialPermissionsRequested()
         if (!requestedOnce && permissions.isNotEmpty()) {
-            prefs.edit().putBoolean("initial_permissions_requested", true).apply()
+            settingsStore.markInitialPermissionsRequested()
             permissionLauncher.launch(permissions.toTypedArray())
         }
     }

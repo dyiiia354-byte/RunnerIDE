@@ -1,5 +1,7 @@
 package com.runner.ide.tools
 
+import android.util.Log
+
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -203,7 +205,8 @@ internal fun ToolDispatcher.getStorageSummaryImpl(): String {
                         }
                     }
                 }
-            } catch (ignored: Exception) {
+            } catch (e: Exception) {
+                Log.d("StorageTools", "Пропущен недоступный каталог при обходе хранилища", e)
             }
         }
 
@@ -268,7 +271,8 @@ internal fun ToolDispatcher.findLargestFilesImpl(limit: Int = 10, minSizeMb: Lon
             }
             largeFiles.add(file)
         }
-    } catch (ignored: Exception) {
+    } catch (e: Exception) {
+        Log.d("StorageTools", "Ошибка обхода крупных файлов", e)
     }
 
     if (largeFiles.isEmpty()) {
@@ -324,7 +328,8 @@ internal fun ToolDispatcher.findJunkFilesImpl(): String {
                     }
                 }
             }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.d("StorageTools", "Ошибка анализа структуры каталогов", e)
         }
     }
 
@@ -390,7 +395,8 @@ internal fun ToolDispatcher.findDuplicateDirsImpl(scanRoots: List<File>? = null)
                     result.add(childCi.canonicalFile)
                 }
             }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.d("StorageTools", "Ошибка сканирования кандидатов на очистку", e)
         }
     }
     return result.distinctBy { it.canonicalPath }

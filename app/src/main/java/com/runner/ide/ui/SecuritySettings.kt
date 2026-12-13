@@ -1,5 +1,7 @@
 package com.runner.ide.ui
 
+import android.util.Log
+
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.ComponentName
@@ -281,7 +283,9 @@ internal fun NetworkSettings(viewModel: MainViewModel) {
             onDispose {
                 try {
                     manager.unregisterNetworkCallback(callback)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    // Callback мог быть не зарегистрирован или уже снят системой
+                    Log.d("SecuritySettings", "Не удалось отписать NetworkCallback", e)
                 }
             }
         }

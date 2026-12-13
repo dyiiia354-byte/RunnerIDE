@@ -619,15 +619,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Закрыть first-run диалог (в т.ч. кнопкой «Позже»). Больше не показываем. */
     fun dismissStoragePrompt() {
         _showStoragePrompt.value = false
-        getApplication<Application>().getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_STORAGE_PROMPT_SHOWN, true)
-            .apply()
+        settingsStore.markStoragePromptShown()
     }
 
     internal fun maybeShowStoragePrompt() {
-        val shown = getApplication<Application>().getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_STORAGE_PROMPT_SHOWN, false)
+        val shown = settingsStore.isStoragePromptShown()
         if (!_hasStoragePermission.value && !shown) {
             _showStoragePrompt.value = true
         }

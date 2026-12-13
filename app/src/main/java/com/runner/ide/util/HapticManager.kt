@@ -130,7 +130,9 @@ class HapticManager(private val context: Context) {
                 @Suppress("DEPRECATION")
                 vib.vibrate(safeDuration)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            // Вибратор может быть недоступен или ограничен политикой устройства
+        }
     }
 
     private fun vibratePattern(timings: LongArray, amplitudes: IntArray, asNotification: Boolean = true) {
@@ -153,7 +155,9 @@ class HapticManager(private val context: Context) {
                 @Suppress("DEPRECATION")
                 vib.vibrate(timings, -1)
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            // Вибратор может быть недоступен или ограничен политикой устройства
+        }
     }
 
     /** Вибрация при отправке сообщения пользователем */
@@ -233,7 +237,9 @@ class HapticManager(private val context: Context) {
             try {
                 @Suppress("DEPRECATION")
                 vib.vibrate(120L)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // Вибратор может быть недоступен или ограничен политикой устройства
+            }
         }
     }
 

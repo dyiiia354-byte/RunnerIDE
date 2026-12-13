@@ -207,7 +207,9 @@ object CrashReportManager {
             Toast.makeText(context, "Отчёт о сбое скопирован в буфер", Toast.LENGTH_SHORT).show()
             try {
                 HapticManager(context).testVibration(2)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // Виброотклик опционален и может отсутствовать на устройстве
+            }
             return true
         }
         return false

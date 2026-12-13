@@ -528,15 +528,18 @@ internal fun ToolDispatcher.runShellCommandImpl(
         process?.let {
             try {
                 it.inputStream.close()
-            } catch (ignored: Exception) {
+            } catch (_: Exception) {
+                // Поток ввода процесса мог быть уже закрыт при его завершении
             }
             try {
                 it.outputStream.close()
-            } catch (ignored: Exception) {
+            } catch (_: Exception) {
+                // Поток вывода процесса мог быть уже закрыт при его завершении
             }
             try {
                 it.errorStream.close()
-            } catch (ignored: Exception) {
+            } catch (_: Exception) {
+                // Поток ошибок процесса мог быть уже закрыт при его завершении
             }
         }
     }

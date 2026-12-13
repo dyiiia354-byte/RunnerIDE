@@ -1,5 +1,7 @@
 package com.runner.ide.tools
 
+import android.util.Log
+
 import android.content.Context
 import com.runner.ide.util.SecretRedactor
 import java.io.File
@@ -54,7 +56,8 @@ object ShellLog {
                 val existing = if (file.exists()) file.readLines() else emptyList()
                 val updated = (existing + line).takeLast(MAX_ENTRIES)
                 file.writeText(updated.joinToString("\n") + "\n")
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.d("ShellLog", "Не удалось записать журнал shell-команд", e)
             }
         }
     }
@@ -80,7 +83,8 @@ object ShellLog {
         synchronized(lock) {
             try {
                 File(context.filesDir, FILE_NAME).delete()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.d("ShellLog", "Не удалось удалить журнал shell-команд", e)
             }
         }
     }
