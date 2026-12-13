@@ -140,7 +140,7 @@ internal fun MainViewModel.recordToolPrivacyDisclosureIfNeeded(
 internal fun MainViewModel.recordSendAttachmentsPrivacy(
     sessionId: String,
     cachedImagePaths: List<String>,
-    preparedFiles: List<com.runner.ide.util.PreparedFile>,
+    preparedFiles: List<com.runner.ide.util.DocumentExtractor.PreparedAttachment>,
     providerName: String,
     baseUrl: String
 ) {
