@@ -210,6 +210,18 @@ internal val BUILTIN_PROVIDER_PRESETS: List<Provider> = listOf(
         selectedModel = "gemini-4-hydrogen"
     ),
     Provider(
+        id = "github_models",
+        name = "GitHub Models",
+        baseUrl = "https://models.github.ai/inference",
+        models = listOf(
+            ModelInfo("openai/gpt-4.1-mini"),
+            ModelInfo("openai/gpt-4.1"),
+            ModelInfo("deepseek/DeepSeek-R1"),
+            ModelInfo("meta/Llama-4-Scout-17B-16E-Instruct")
+        ),
+        selectedModel = "openai/gpt-4.1-mini"
+    ),
+    Provider(
         id = "openrouter",
         name = "OpenRouter",
         baseUrl = "https://openrouter.ai/api/v1",
@@ -244,7 +256,7 @@ internal val BUILTIN_PROVIDER_PRESETS: List<Provider> = listOf(
 
 internal fun buildDefaultSeedProviders(): List<Provider> {
     val defaultIds = listOf(
-        "groq", "gemini", "openrouter", "anthropic", "deepseek", "openai",
+        "groq", "gemini", "openrouter", "github_models", "anthropic", "deepseek", "openai",
         "ollama", "tokenharbor", "cleanapi", "abnibots"
     )
     val byId = BUILTIN_PROVIDER_PRESETS.associateBy { it.id }

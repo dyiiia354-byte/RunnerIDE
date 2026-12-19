@@ -282,7 +282,8 @@ object ToolDispatcher {
         "mcp_list_resources",
         "mcp_read_resource",
         "mcp_list_prompts",
-        "mcp_get_prompt"
+        "mcp_get_prompt",
+        "spawn_subagent"
     )
 
 

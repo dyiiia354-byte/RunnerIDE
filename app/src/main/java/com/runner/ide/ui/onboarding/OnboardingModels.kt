@@ -38,6 +38,14 @@ data class OnboardingProviderOption(
 /** Пресеты провайдеров для быстрого старта: OpenRouter, Gemini, Groq, DeepSeek, OpenAI и свой URL. */
 fun defaultOnboardingProviderOptions(): List<OnboardingProviderOption> = listOf(
     OnboardingProviderOption(
+        id = "github_models",
+        title = "GitHub Models",
+        subtitle = "Бесплатные модели через GitHub PAT или вход в GitHub",
+        badge = "Бесплатно · GitHub",
+        keyUrl = "https://github.com/settings/tokens",
+        icon = null
+    ),
+    OnboardingProviderOption(
         id = "openrouter",
         title = "OpenRouter",
         subtitle = "Много моделей, есть бесплатные",

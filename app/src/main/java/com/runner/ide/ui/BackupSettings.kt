@@ -512,6 +512,8 @@ internal fun AboutSettings(viewModel: MainViewModel, onOpenSupport: () -> Unit) 
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
+        AppUpdateSection()
+
         SettingsGroup("О проекте") {
             SettingsRow(
                 label = "Runner IDE",

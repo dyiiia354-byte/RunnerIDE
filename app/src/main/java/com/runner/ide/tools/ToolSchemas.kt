@@ -551,6 +551,31 @@ internal fun ToolDispatcher.buildAllToolsJson(): JSONArray {
         required = emptyList()
     ))
 
+    // 32b. spawn_subagent
+    tools.put(createToolFunction(
+        name = "spawn_subagent",
+        description = "Запускает изолированного read-only субагента для параллельного исследования кода, поиска по проекту или анализа документации без засорения основного контекста.",
+        properties = JSONObject().apply {
+            put("role", JSONObject().apply {
+                put("type", "string")
+                put("description", "Роль субагента (например: «Аналитик архитектуры», «Ревьюер безопасности»).")
+            })
+            put("task", JSONObject().apply {
+                put("type", "string")
+                put("description", "Конкретное задание для субагента и какой отчёт вернуть.")
+            })
+            put("model", JSONObject().apply {
+                put("type", "string")
+                put("description", "Опционально: имя модели для субагента (по умолчанию текущая модель).")
+            })
+            put("max_steps", JSONObject().apply {
+                put("type", "integer")
+                put("description", "Лимит шагов субагента от 1 до 8 (по умолчанию 4).")
+            })
+        },
+        required = listOf("task")
+    ))
+
     // 33–36. MCP resources & prompts (Streamable HTTP 2025-03-26)
     McpResourcesAndPrompts.buildMcpBridgeToolSchemas().forEach { tools.put(it) }
 

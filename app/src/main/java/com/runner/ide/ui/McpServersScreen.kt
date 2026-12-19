@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.runner.ide.tools.McpClient
+import com.runner.ide.tools.McpConnectLink
+import com.runner.ide.ui.onboarding.readClipboardText
 import com.runner.ide.tools.McpServerConfig
 import com.runner.ide.ui.components.RunnerIcons
 import com.runner.ide.ui.theme.RunnerShapes
@@ -65,6 +67,9 @@ fun McpServersScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
 
     var showEditor by remember { mutableStateOf(false) }
+    var showPcConnect by remember { mutableStateOf(false) }
+    var pcConnectInput by remember { mutableStateOf("") }
+    var pcConnectError by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     var deleteTarget by remember { mutableStateOf<McpServerConfig?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
@@ -134,6 +139,95 @@ fun McpServersScreen(viewModel: MainViewModel) {
                     else "Синхр. ($toolsCount / ${cachedResources.size} / ${cachedPrompts.size})"
                 )
             }
+        }
+
+        OutlinedButton(
+            onClick = {
+                pcConnectInput = readClipboardText(context)
+                    ?.takeIf { it.startsWith("${McpConnectLink.SCHEME}://", ignoreCase = true) || it.startsWith("{") }
+                    .orEmpty()
+                pcConnectError = null
+                showPcConnect = true
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(RunnerIcons.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Подключить ПК (QR / ссылка runner-mcp://)")
+        }
+
+        if (showPcConnect) {
+            AlertDialog(
+                onDismissRequest = { showPcConnect = false },
+                title = { Text("Подключение ПК-моста MCP") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Запустите на ПК: python3 tools/pc-mcp-bridge.py --root . — и вставьте ссылку runner-mcp://connect?... или JSON из QR-кода.",
+                            fontSize = TypeScale.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                        OutlinedTextField(
+                            value = pcConnectInput,
+                            onValueChange = {
+                                pcConnectInput = it
+                                pcConnectError = null
+                            },
+                            label = { Text("Ссылка runner-mcp:// или JSON") },
+                            singleLine = false,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        pcConnectError?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = TypeScale.caption
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val parsed = McpConnectLink.parse(pcConnectInput)
+                            parsed.onSuccess { cfg ->
+                                viewModel.saveMcpServer(
+                                    config = McpServerConfig(
+                                        name = cfg.name,
+                                        url = cfg.url,
+                                        enabled = true,
+                                        hasAuthToken = !cfg.token.isNullOrBlank()
+                                    ),
+                                    authToken = cfg.token
+                                )
+                                showPcConnect = false
+                                isSyncing = true
+                                viewModel.syncMcpTools { count, err ->
+                                    isSyncing = false
+                                    syncEpoch++
+                                    val msg = if (err != null) {
+                                        "ПК добавлен, но синхронизация с ошибкой: $err"
+                                    } else {
+                                        "ПК «${cfg.name}» подключён (инструментов: $count)"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }.onFailure { err ->
+                                pcConnectError = err.message ?: "Не удалось разобрать ссылку"
+                            }
+                        }
+                    ) {
+                        Text("Подключить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPcConnect = false }) {
+                        Text("Отмена")
+                    }
+                }
+            )
         }
 
         if (servers.isEmpty()) {

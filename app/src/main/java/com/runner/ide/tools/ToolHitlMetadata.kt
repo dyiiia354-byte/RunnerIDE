@@ -253,6 +253,10 @@ internal fun ToolDispatcher.actionTitleImpl(toolName: String, argsJson: String):
     }
 
     return when (cleanToolName) {
+        "spawn_subagent" -> {
+            val role = args.optString("role", "").trim().ifBlank { "Исследователь" }
+            "Субагент: $role"
+        }
         "get_storage_summary" -> "Сканирую память устройства"
         "find_largest_files" -> "Ищу тяжёлые файлы"
         "find_junk_files" -> "Ищу мусор и временные файлы"

@@ -69,6 +69,7 @@ import com.runner.ide.tools.ShellPathParser
 import com.runner.ide.tools.TaskScopeDecision
 import com.runner.ide.tools.TaskScopeGuard
 import com.runner.ide.tools.TermuxBridge
+import com.runner.ide.tools.SubAgentRunner
 import com.runner.ide.tools.ToolDispatcher
 import com.runner.ide.tools.TrashStore
 import com.runner.ide.tools.WebTools
@@ -242,6 +243,43 @@ internal suspend fun MainViewModel.executeToolCall(sessionId: String, call: Tool
         return
     }
 
+
+    // Изолированный read-only субагент (`spawn_subagent`)
+    if (call.name.substringAfterLast(":") == "spawn_subagent") {
+        val startedAt = System.currentTimeMillis()
+        val subReq = SubAgentRunner.parseRequest(call.arguments)
+        val provider = activeProvider.value
+        val outputText = if (provider == null) {
+            "Ошибка: не выбран активный провайдер для запуска субагента."
+        } else {
+            val subResult = SubAgentRunner.run(
+                context = getApplication(),
+                apiClient = apiClient,
+                provider = provider,
+                defaultModel = provider.selectedModel,
+                settings = _settings.value,
+                request = subReq,
+                shouldStop = { stopRequested },
+                onStatus = { status -> _currentStatus.value = status }
+            )
+            subResult.formatForParent()
+        }
+        val elapsedMs = System.currentTimeMillis() - startedAt
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == messageId) {
+                msg.copy(isRunning = false, toolOutput = outputText, toolDurationMs = elapsedMs)
+            } else msg
+        }
+        conversationJson.put(
+            JSONObject().apply {
+                put("role", "tool")
+                put("tool_call_id", call.id)
+                put("content", outputText)
+            }
+        )
+        persistContext(sessionId)
+        return
+    }
 
     // Сухой прогон - тот же набор операций, но по другой причине: не «нельзя»,
     // а «покажи, что будет сделано». Тексты ответов поэтому разные.

@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.runner.ide.data.ConnectionTestResult
+import com.runner.ide.data.GitHubAuthManager
 import com.runner.ide.data.ModelRecommendations
 import com.runner.ide.data.Provider
 import com.runner.ide.data.ProviderStore
@@ -116,7 +117,7 @@ fun OnboardingWizard(
         val preset = ProviderStore.PRESETS.firstOrNull { it.id == option.id }
         baseUrl = existing?.baseUrl?.takeIf { it.isNotBlank() }
             ?: preset?.baseUrl.orEmpty()
-        apiKey = ""
+        apiKey = if (option.id == "github_models") GitHubAuthManager.getAccessToken(context).orEmpty() else ""
         connectionResult = null
         error = null
         selectedModel = ""
