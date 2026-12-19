@@ -170,10 +170,22 @@ object SubAgentRunner {
                 providerKind = provider.kind
             )
 
-            promptTokens += metrics.promptTokens.coerceAtLeast(0)
-            completionTokens += metrics.completionTokens.coerceAtLeast(0)
+            promptTokens += (metrics.promptTokens ?: 0).coerceAtLeast(0)
+            completionTokens += (metrics.completionTokens ?: 0).coerceAtLeast(0)
 
             when (response) {
+                is AIResponseResult.Cancelled -> {
+                    return SubAgentResult(
+                        role = request.role,
+                        model = modelName,
+                        stepsUsed = stepsUsed,
+                        promptTokens = promptTokens,
+                        completionTokens = completionTokens,
+                        summary = lastText,
+                        error = "Остановлено пользователем."
+                    )
+                }
+
                 is AIResponseResult.Error -> {
                     return SubAgentResult(
                         role = request.role,
@@ -186,8 +198,8 @@ object SubAgentRunner {
                     )
                 }
 
-                is AIResponseResult.Text -> {
-                    lastText = response.content.trim()
+                is AIResponseResult.TextResult -> {
+                    lastText = response.text.trim()
                     return SubAgentResult(
                         role = request.role,
                         model = modelName,
@@ -198,28 +210,14 @@ object SubAgentRunner {
                     )
                 }
 
-                is AIResponseResult.ToolCalls -> {
-                    if (response.text.isNotBlank()) {
-                        lastText = response.text.trim()
+                is AIResponseResult.ToolCallsResult -> {
+                    val assistantText = response.assistantMessageJson.optString("content", "").trim()
+                    if (assistantText.isNotBlank()) {
+                        lastText = assistantText
                     }
-                    val callsJson = JSONArray()
-                    response.calls.forEach { tc ->
-                        callsJson.put(JSONObject().apply {
-                            put("id", tc.id)
-                            put("type", "function")
-                            put("function", JSONObject().apply {
-                                put("name", tc.name)
-                                put("arguments", tc.arguments)
-                            })
-                        })
-                    }
-                    messages.put(JSONObject().apply {
-                        put("role", "assistant")
-                        put("content", response.text)
-                        put("tool_calls", callsJson)
-                    })
+                    messages.put(response.assistantMessageJson)
 
-                    for (tc in response.calls) {
+                    for (tc in response.toolCalls) {
                         if (shouldStop()) break
                         val cleanName = tc.name.substringAfterLast(":")
                         val toolOutput = if (cleanName !in SAFE_SUBAGENT_TOOLS) {
