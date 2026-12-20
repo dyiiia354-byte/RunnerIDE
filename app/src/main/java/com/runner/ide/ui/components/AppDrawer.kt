@@ -122,16 +122,6 @@ private fun formatSessionTime(timestamp: Long, zone: ZoneId): String {
     }
 }
 
-/** Возвращает компактный бейдж активного профиля для бокового меню (пусто для стандартного). */
-internal fun formatActiveProfileBadge(
-    profiles: List<InstructionProfile>,
-    activeProfileId: String
-): String? {
-    val active = profiles.firstOrNull { it.id == activeProfileId } ?: return null
-    if (active.id == com.runner.ide.data.AppSettings.DEFAULT_PROFILE_ID) return null
-    return active.title.trim().takeIf { it.isNotEmpty() }
-}
-
 /**
  * Современное боковое меню в стиле ChatGPT / Gemini:
  * - шапка со сворачиваемым поиском `🔍`;
@@ -608,116 +598,6 @@ private fun DrawerShortcutRow(
     }
 }
 
-/** Быстрая нижняя шторка переключения профиля инструкций агента прямо из бокового меню. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun InstructionProfileQuickSheet(
-    profiles: List<InstructionProfile>,
-    activeProfileId: String,
-    onSelectProfile: (InstructionProfile) -> Unit,
-    onManageProfiles: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val haptic = LocalHapticFeedback.current
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RunnerShapes.sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            Text(
-                text = "Профили инструкций",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = TypeScale.headline,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                profiles.forEach { profile ->
-                    val selected = profile.id == activeProfileId
-                    val subtitle = profile.instructions.trim().ifBlank { "Базовое поведение агента" }
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectProfile(profile)
-                        },
-                        shape = RunnerShapes.large,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.title,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = TypeScale.body,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = subtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = TypeScale.caption,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (selected) {
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Icon(
-                                    imageVector = RunnerIcons.Check,
-                                    contentDescription = "Активный профиль",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            FilledTonalButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onManageProfiles()
-                },
-                shape = RunnerShapes.pill,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-            ) {
-                Text(
-                    text = "Настроить профили",
-                    fontSize = TypeScale.body,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-    }
-}
 
 /** Плоская строка истории: активный чат выделяется тональной плашкой, действия — по долгому нажатию. */
 @OptIn(ExperimentalFoundationApi::class)
