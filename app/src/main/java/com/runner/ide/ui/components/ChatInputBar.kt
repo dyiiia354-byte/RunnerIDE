@@ -7,6 +7,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -400,54 +405,14 @@ fun ChatInputBar(
         onStop()
     }
 
+    val hasAttachments = selectedImages.isNotEmpty() || selectedFiles.isNotEmpty()
+    val controlsEnabled = !isRunning
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
     ) {
-        // Полоса выбранных изображений над полем ввода
-        AnimatedVisibility(
-            visible = selectedImages.isNotEmpty(),
-            enter = MotionTokens.expandSectionEnter(expandFrom = Alignment.Bottom),
-            exit = MotionTokens.expandSectionExit(shrinkTowards = Alignment.Bottom)
-        ) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp, start = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(selectedImages) { uri ->
-                    SelectedImageThumbnail(
-                        uri = uri,
-                        onRemove = { inputState.removeImage(uri) }
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = selectedFiles.isNotEmpty(),
-            enter = MotionTokens.expandSectionEnter(expandFrom = Alignment.Bottom),
-            exit = MotionTokens.expandSectionExit(shrinkTowards = Alignment.Bottom)
-        ) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp, start = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(selectedFiles, key = { it.uri.toString() }) { file ->
-                    SelectedFileChip(
-                        file = file,
-                        onRemove = { inputState.removeFile(file) }
-                    )
-                }
-            }
-        }
-
         var lastPaletteCommands by remember { mutableStateOf(paletteCommands) }
         if (paletteCommands.isNotEmpty()) {
             lastPaletteCommands = paletteCommands
@@ -469,134 +434,72 @@ fun ChatInputBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RunnerShapes.extraLarge)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
                 .border(
                     BorderStroke(if (isLiveMode) 1.dp else 0.8.dp, borderColor),
                     RunnerShapes.extraLarge
                 )
-                .padding(horizontal = 6.dp, vertical = 5.dp)
+                .animateContentSize(animationSpec = MotionTokens.spatialFast())
         ) {
-            InputModeChips(
-                webSearch = inputState.webSearch,
-                think = thinkActiveOverride ?: inputState.think,
-                enabled = !isRunning,
-                onToggleSearch = { inputState.webSearch = !inputState.webSearch },
-                onToggleThink = {
-                    if (onToggleThinkOverride != null) {
-                        onToggleThinkOverride()
-                    } else {
-                        inputState.think = !inputState.think
-                    }
-                },
-                onLongClickThink = onLongClickThink,
-                thinkMenu = thinkMenu
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = if (textValue.text.contains('\n')) Alignment.Bottom else Alignment.CenterVertically
+            // Прикреплённые фото и файлы — внутри верхней зоны композера
+            AnimatedVisibility(
+                visible = selectedImages.isNotEmpty(),
+                enter = MotionTokens.expandSectionEnter(expandFrom = Alignment.Bottom),
+                exit = MotionTokens.expandSectionExit(shrinkTowards = Alignment.Bottom)
             ) {
-            // Кнопка «+»: файл, камера или галерея.
-            // Идеально сбалансирована по центру, размеру (38dp) и форме с кнопкой микрофона/отправки.
-            Box(
-                modifier = Modifier.size(accessibleTouchSize(38.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
+                LazyRow(
                     modifier = Modifier
-                        .size(accessibleTouchSize(38.dp))
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            onClick(label = "Прикрепить файл") {
-                                attachAction()
-                                true
-                            }
-                        }
-                        .bounceClick(enabled = !isRunning, scaleDown = 0.90f) {
-                            attachAction()
-                        },
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = RunnerIcons.Add,
-                        contentDescription = "Прикрепить файл, фото или сделать снимок",
-                        tint = if (!isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = showAttachMenu,
-                    onDismissRequest = { showAttachMenu = false },
-                    modifier = Modifier.clip(RunnerShapes.large)
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text("Файл", fontSize = TypeScale.body)
-                                Text(
-                                    text = "PDF, DOCX, XLSX, PPTX, текст и код",
-                                    fontSize = TypeScale.caption,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = RunnerIcons.Article,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showAttachMenu = false
-                            filePickerLauncher.launch(arrayOf("*/*"))
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Камера", fontSize = TypeScale.body) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = RunnerIcons.CameraAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showAttachMenu = false
-                            launchCamera()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Галерея", fontSize = TypeScale.body) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = RunnerIcons.Image,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showAttachMenu = false
-                            imagePickerLauncher.launch("image/*")
-                        }
-                    )
+                    items(selectedImages) { uri ->
+                        SelectedImageThumbnail(
+                            uri = uri,
+                            onRemove = { inputState.removeImage(uri) }
+                        )
+                    }
                 }
             }
 
+            AnimatedVisibility(
+                visible = selectedFiles.isNotEmpty(),
+                enter = MotionTokens.expandSectionEnter(expandFrom = Alignment.Bottom),
+                exit = MotionTokens.expandSectionExit(shrinkTowards = Alignment.Bottom)
+            ) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = if (selectedImages.isNotEmpty()) 6.dp else 10.dp
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(selectedFiles, key = { it.uri.toString() }) { file ->
+                        SelectedFileChip(
+                            file = file,
+                            onRemove = { inputState.removeFile(file) }
+                        )
+                    }
+                }
+            }
+
+            // Полноширинное поле ввода сверху (Material 3 Expressive композер оригинала)
             BasicTextField(
                 value = textValue,
                 onValueChange = { inputState.textFieldValue = it },
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = if (hasAttachments) 8.dp else 13.dp,
+                        bottom = 6.dp
+                    )
                     .focusRequester(focusRequester)
                     .onFocusChanged { isFocused = it.isFocused }
                     .onKeyEvent { keyEvent ->
@@ -614,7 +517,7 @@ fun ChatInputBar(
                     fontSize = TypeScale.bodyLarge,
                     lineHeight = 22.sp
                 ),
-                maxLines = 5,
+                maxLines = 6,
                 minLines = 1,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(
@@ -632,27 +535,194 @@ fun ChatInputBar(
                 decorationBox = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (rawText.isEmpty()) {
-                            Text(
-                                text = if (isListening) "Слушаю речь…" else (placeholder ?: "Задать задачу или сказать голосом…"),
-                                color = if (isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                fontSize = TypeScale.bodyLarge,
-                                lineHeight = 22.sp
-                            )
+                            val activePlaceholder = if (isListening) {
+                                "Слушаю речь…"
+                            } else {
+                                placeholder ?: "Задать задачу…"
+                            }
+                            Crossfade(
+                                targetState = activePlaceholder,
+                                animationSpec = MotionTokens.fluidTween(MotionTokens.DurationFast),
+                                label = "input_placeholder"
+                            ) { labelText ->
+                                Text(
+                                    text = labelText,
+                                    color = if (isListening) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                    },
+                                    fontSize = TypeScale.bodyLarge,
+                                    lineHeight = 22.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         innerTextField()
                     }
                 }
             )
 
-            SendMicStopButton(
-                isRunning = isRunning,
-                canSend = canSend,
-                isListening = isListening,
-                rmsLevel = rmsLevel,
-                onSend = { handleSend() },
-                onStop = { handleStop() },
-                onMicClick = { handleMicClick() }
-            )
+            // Нижний док инструментов: «+», переключатели режимов — и справа отправка/голос
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(accessibleTouchSize(36.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(accessibleTouchSize(36.dp))
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    onClick(label = "Прикрепить файл") {
+                                        attachAction()
+                                        true
+                                    }
+                                }
+                                .bounceClick(enabled = controlsEnabled, scaleDown = 0.90f) {
+                                    attachAction()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = RunnerIcons.Add,
+                                contentDescription = "Прикрепить файл, фото или сделать снимок",
+                                tint = if (controlsEnabled) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                },
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showAttachMenu,
+                            onDismissRequest = { showAttachMenu = false },
+                            modifier = Modifier.clip(RunnerShapes.large)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("Файл", fontSize = TypeScale.body)
+                                        Text(
+                                            text = "PDF, DOCX, XLSX, PPTX, текст и код",
+                                            fontSize = TypeScale.caption,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = RunnerIcons.Article,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAttachMenu = false
+                                    filePickerLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Камера", fontSize = TypeScale.body) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = RunnerIcons.CameraAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAttachMenu = false
+                                    launchCamera()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Галерея", fontSize = TypeScale.body) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = RunnerIcons.Image,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAttachMenu = false
+                                    imagePickerLauncher.launch("image/*")
+                                }
+                            )
+                        }
+                    }
+
+                    InputModeChip(
+                        label = "Поиск",
+                        icon = RunnerIcons.Search,
+                        active = inputState.webSearch,
+                        enabled = controlsEnabled,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            inputState.webSearch = !inputState.webSearch
+                        }
+                    )
+
+                    Box {
+                        InputModeChip(
+                            label = "Думать",
+                            icon = RunnerIcons.Lightbulb,
+                            active = thinkActiveOverride ?: inputState.think,
+                            enabled = controlsEnabled,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (onToggleThinkOverride != null) {
+                                    onToggleThinkOverride()
+                                } else {
+                                    inputState.think = !inputState.think
+                                }
+                            },
+                            onLongClick = onLongClickThink?.let { handler ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    handler()
+                                }
+                            }
+                        )
+                        thinkMenu?.invoke()
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                SendMicStopButton(
+                    isRunning = isRunning,
+                    canSend = canSend,
+                    isListening = isListening,
+                    rmsLevel = rmsLevel,
+                    onSend = { handleSend() },
+                    onStop = { handleStop() },
+                    onMicClick = { handleMicClick() }
+                )
             }
         }
     }

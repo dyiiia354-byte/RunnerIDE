@@ -401,22 +401,16 @@ internal fun ModelChip(
     Row(
         modifier = Modifier
             .clip(RunnerShapes.pill)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                BorderStroke(
-                    0.6.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                RunnerShapes.pill
-            )
-            .heightIn(min = accessibleMinHeight()),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+            .heightIn(min = accessibleMinHeight())
+            .animateContentSize(animationSpec = MotionTokens.spatialFast()),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .semantics(mergeDescendants = true) { role = Role.Button }
-                .clickable(onClick = onClick)
+                .bounceClick(scaleDown = 0.96f, onClick = onClick)
                 .padding(
                     start = 11.dp,
                     end = if (showEffort) 7.dp else 11.dp,
@@ -437,29 +431,41 @@ internal fun ModelChip(
                 fontSize = 9.5.sp
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = cleanModel,
-                color = if (hasKey) MaterialTheme.colorScheme.onSurface else StatusWarning,
-                fontSize = TypeScale.label,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            AnimatedContent(
+                targetState = cleanModel,
+                transitionSpec = { MotionTokens.sharedAxisTitleTransition(forward = true) },
+                label = "model_chip_name",
                 modifier = Modifier.weight(1f, fill = false)
-            )
+            ) { animatedModel ->
+                Text(
+                    text = animatedModel,
+                    color = if (hasKey) MaterialTheme.colorScheme.onSurface else StatusWarning,
+                    fontSize = TypeScale.label,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(modifier = Modifier.width(3.dp))
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(12.dp),
-                    strokeWidth = 1.6.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Icon(
-                    imageVector = RunnerIcons.KeyboardArrowDown,
-                    contentDescription = "Выбрать модель",
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(15.dp)
-                )
+            AnimatedContent(
+                targetState = isLoading,
+                transitionSpec = { MotionTokens.iconSwapTransition() },
+                label = "model_chip_loading"
+            ) { loading ->
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.6.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Icon(
+                        imageVector = RunnerIcons.KeyboardArrowDown,
+                        contentDescription = "Выбрать модель",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
 

@@ -418,22 +418,15 @@ fun AppNavigation(viewModel: MainViewModel, ideViewModel: IdeViewModel) {
                 scrimColor = Color.Black.copy(alpha = 0.72f),
                 drawerContent = {
                     ModalDrawerSheet(
-                        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        drawerTonalElevation = 6.dp,
-                        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-                        modifier = Modifier
-                            .width(310.dp)
-                            .border(
-                                BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                ),
-                                RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
-                            )
+                        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        drawerTonalElevation = 2.dp,
+                        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                        modifier = Modifier.width(316.dp)
                     ) {
                         AppDrawerContent(
                             sessions = sessions,
                             currentSessionId = currentSessionId,
+                            isDrawerOpen = drawerState.isOpen,
                             query = sessionsQuery,
                             snippets = searchSnippets,
                             onQueryChange = { viewModel.setSessionsQuery(it) },

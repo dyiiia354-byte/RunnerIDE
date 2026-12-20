@@ -4,6 +4,12 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import com.runner.ide.ui.theme.bounceOnPress
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -122,7 +128,7 @@ internal fun InputModeChips(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun InputModeChip(
+internal fun InputModeChip(
     label: String,
     icon: ImageVector,
     active: Boolean,
@@ -130,12 +136,18 @@ private fun InputModeChip(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
-    val shape = RunnerShapes.medium
+    // Material 3 Expressive: активный переключатель мягко меняет радиус с пилюли на скруглённый чип
+    val cornerRadius by animateDpAsState(
+        targetValue = if (active) 11.dp else 20.dp,
+        animationSpec = MotionTokens.spatialFast(),
+        label = "mode_chip_radius"
+    )
+    val shape = RoundedCornerShape(cornerRadius)
     val background by animateColorAsState(
         targetValue = when {
-            !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f)
-            active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+            !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
+            active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
         },
         animationSpec = MotionTokens.effectsFast(),
         label = "mode_chip_background"
@@ -149,35 +161,33 @@ private fun InputModeChip(
         animationSpec = MotionTokens.effectsFast(),
         label = "mode_chip_content"
     )
+    val chipInteractionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .heightIn(min = accessibleMinHeight())
+            .bounceOnPress(chipInteractionSource, enabled = enabled, scaleDown = 0.94f)
             .clip(shape)
             .background(background)
-            .border(
-                BorderStroke(
-                    1.dp,
-                    if (active) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    }
-                ),
-                shape
-            )
             .semantics(mergeDescendants = true) { role = Role.Button }
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
+                        interactionSource = chipInteractionSource,
+                        indication = LocalIndication.current,
                         enabled = enabled,
                         onClick = onClick,
                         onLongClick = onLongClick
                     )
                 } else {
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                    Modifier.clickable(
+                        interactionSource = chipInteractionSource,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        onClick = onClick
+                    )
                 }
             )
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -191,7 +201,8 @@ private fun InputModeChip(
             text = label,
             color = contentColor,
             fontSize = TypeScale.caption,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }

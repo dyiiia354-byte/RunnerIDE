@@ -643,29 +643,22 @@ internal fun EmptyStateChip(
                     true
                 }
             }
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                BorderStroke(
-                    0.6.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                RunnerShapes.pill
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = suggestion.icon,
             contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(15.dp)
+            tint = if (useMint && suggestion.isMint) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.width(7.dp))
         Text(
             text = suggestion.title,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = TypeScale.label,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }
@@ -681,13 +674,10 @@ internal fun ScrollToBottomButton(
         onClick = onClick,
         modifier = modifier.size(accessibleTouchSize(40.dp)),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            0.6.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        ),
-        shadowElevation = 4.dp
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

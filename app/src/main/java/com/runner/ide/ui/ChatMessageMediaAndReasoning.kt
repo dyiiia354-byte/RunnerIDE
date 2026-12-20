@@ -162,6 +162,7 @@ import com.runner.ide.ui.components.CommandStatusSheet
 import com.runner.ide.ui.components.CommandToolsSheet
 import com.runner.ide.ui.components.ConnectionCheckDialog
 import com.runner.ide.ui.components.MarkdownView
+import com.runner.ide.ui.components.RunnerGeneratingMark
 import com.runner.ide.ui.components.ModelPickerSheet
 import com.runner.ide.ui.components.PreviewButton
 import com.runner.ide.ui.components.BrandLogoOrMonogram
@@ -604,19 +605,22 @@ internal fun formatDuration(millis: Long): String = when {
 
 @Composable
 internal fun StreamingBubble(text: String, classicLook: Boolean = false) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start
+    Column(
+        modifier = Modifier
+            .then(
+                if (classicLook) Modifier.fillMaxWidth(0.96f)
+                else Modifier.fillMaxWidth()
+            )
+            .padding(vertical = 2.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .then(
-                    if (classicLook) Modifier.fillMaxWidth(0.96f)
-                    else Modifier.fillMaxWidth()
-                )
-                .padding(vertical = 2.dp)
-        ) {
-            MarkdownView(text = text, isStreaming = true)
+        if (!classicLook) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                RunnerGeneratingMark(size = 24.dp)
+            }
         }
+        MarkdownView(text = text, isStreaming = true)
     }
 }

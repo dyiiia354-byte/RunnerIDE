@@ -1,14 +1,20 @@
 package com.runner.ide.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -17,20 +23,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,30 +49,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import com.runner.ide.data.db.SessionEntity
-import com.runner.ide.ui.theme.RobotoMono
+import com.runner.ide.ui.theme.GoogleSansDisplay
+import com.runner.ide.ui.theme.MotionSettings
+import com.runner.ide.ui.theme.MotionTokens
 import com.runner.ide.ui.theme.RunnerShapes
 import com.runner.ide.ui.theme.TypeScale
-import com.runner.ide.ui.theme.SecondaryMint
+import com.runner.ide.ui.theme.bounceClick
+import com.runner.ide.ui.theme.bounceOnPress
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import com.runner.ide.ui.components.RunnerIcons
 
 /** Секции истории. Заголовки неброские — они разделяют, а не кричат. */
 private enum class SessionGroup(val title: String) {
@@ -106,10 +122,24 @@ private fun formatSessionTime(timestamp: Long, zone: ZoneId): String {
     }
 }
 
+/** Возвращает компактный бейдж активного профиля для бокового меню (пусто для стандартного). */
+internal fun formatActiveProfileBadge(
+    profiles: List<InstructionProfile>,
+    activeProfileId: String
+): String? {
+    val active = profiles.firstOrNull { it.id == activeProfileId } ?: return null
+    if (active.id == com.runner.ide.data.AppSettings.DEFAULT_PROFILE_ID) return null
+    return active.title.trim().takeIf { it.isNotEmpty() }
+}
+
 /**
- * Боковое меню: новый чат, поиск, закреплённые, история по секциям, настройки внизу.
- * Удаление, переименование и закрепление — через долгое нажатие на строку.
+ * Современное боковое меню в стиле ChatGPT / Gemini:
+ * - шапка со сворачиваемым поиском `🔍`;
+ * - верхний блок быстрого доступа (Команды, Профили, Корзина, Статистика);
+ * - чистая плоская история чатов (действия по long-press);
+ * - нижняя панель под большой палец: круглая кнопка Настроек слева и пилюля «+ Новый чат» справа.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerContent(
     sessions: List<SessionEntity>,
@@ -124,14 +154,33 @@ fun AppDrawerContent(
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onTogglePinSession: (String, Boolean) -> Unit,
-    appVersion: String,
-    footerLabel: String,
+    @Suppress("UNUSED_PARAMETER") appVersion: String = "",
+    @Suppress("UNUSED_PARAMETER") footerLabel: String = "",
     onOpenIde: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    isDrawerOpen: Boolean = true
 ) {
+    val haptic = LocalHapticFeedback.current
+    var searchExpanded by remember { mutableStateOf(query.isNotEmpty()) }
     var sessionToRename by remember { mutableStateOf<SessionEntity?>(null) }
     var sessionToDelete by remember { mutableStateOf<SessionEntity?>(null) }
+    var actionSession by remember { mutableStateOf<SessionEntity?>(null) }
+
+    LaunchedEffect(query) {
+        if (query.isNotEmpty()) {
+            searchExpanded = true
+        }
+    }
+
+    // При закрытии бокового меню сворачиваем поле поиска, чтобы при следующем открытии
+    // клавиатура не выскакивала сама собой.
+    LaunchedEffect(isDrawerOpen) {
+        if (!isDrawerOpen && searchExpanded) {
+            if (query.isNotEmpty()) onQueryChange("")
+            searchExpanded = false
+        }
+    }
 
     val zone = remember { ZoneId.systemDefault() }
     val pinnedSessions = remember(sessions) { sessions.filter { it.isPinned } }
@@ -142,40 +191,83 @@ fun AppDrawerContent(
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Text(
-            text = "Runner",
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = TypeScale.title,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 14.dp)
+        // Шапка: «Runner» + круглая кнопка поиска (разворачивает пилюлю поиска по нажатию)
+        DrawerHeader(
+            searchExpanded = searchExpanded,
+            query = query,
+            onExpandSearch = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                searchExpanded = true
+            },
+            onCollapseSearch = {
+                if (query.isNotEmpty()) onQueryChange("")
+                searchExpanded = false
+            },
+            onQueryChange = onQueryChange
         )
 
-        NewChatButton(onClick = onNewChat)
-        androidx.compose.material3.TextButton(
-            onClick = onNewIncognitoChat,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        // Верхний блок быстрого доступа — скрывается, пока идёт активный поиск по чатам
+        AnimatedVisibility(
+            visible = query.isBlank(),
+            enter = MotionTokens.expandSectionEnter(),
+            exit = MotionTokens.expandSectionExit()
         ) {
-            Icon(RunnerIcons.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Временный чат (Инкогнито)", fontSize = TypeScale.label)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    DrawerShortcutRow(
+                        icon = RunnerIcons.Code,
+                        label = "Открыть IDE",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenIde()
+                        }
+                    )
+                    DrawerShortcutRow(
+                        icon = RunnerIcons.VisibilityOff,
+                        label = "Временный чат",
+                        badge = "Инкогнито",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onNewIncognitoChat()
+                        }
+                    )
+                    DrawerShortcutRow(
+                        icon = RunnerIcons.Favorite,
+                        label = "Поддержать",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenSupport()
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                    thickness = 0.5.dp
+                )
+            }
         }
 
-        SlimSearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.5.dp)
-
-        if (sessions.isEmpty()) {
+        // История чатов: плавная смена «пусто ↔ список» и анимация перемещения при закреплении/удалении
+        AnimatedContent(
+            targetState = sessions.isEmpty(),
+            transitionSpec = { MotionTokens.contentSwapTransition() },
+            modifier = Modifier.weight(1f),
+            label = "drawer_sessions_state"
+        ) { empty ->
+        if (empty) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -185,19 +277,29 @@ fun AppDrawerContent(
                 )
             }
         } else {
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            val motionEnabled = MotionSettings.enabled
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
                 if (pinnedSessions.isNotEmpty()) {
                     item(key = "header_pinned") {
                         Text(
-                            text = "Закреплённые",
-                            color = MaterialTheme.colorScheme.outline,
-                            fontSize = TypeScale.caption,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp)
+                            text = "ЗАКРЕПЛЁННЫЕ",
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.78f),
+                            fontSize = TypeScale.micro,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp,
+                            modifier = Modifier
+                                .then(
+                                    if (motionEnabled) {
+                                        Modifier.animateItemPlacement(MotionTokens.spatialDefault())
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(start = 20.dp, top = 14.dp, bottom = 6.dp)
                         )
                     }
 
-                    itemsIndexed(pinnedSessions, key = { _, it -> "pinned_${it.id}" }) { index, session ->
+                    itemsIndexed(pinnedSessions, key = { _, it -> "pinned_${it.id}" }) { _, session ->
                         SessionRow(
                             session = session,
                             isCurrent = session.id == currentSessionId,
@@ -206,26 +308,12 @@ fun AppDrawerContent(
                                 formatSessionTime(session.updatedAt, zone)
                             },
                             onOpen = { onOpenSession(session.id) },
-                            onRename = { sessionToRename = session },
-                            onDelete = { sessionToDelete = session },
-                            onTogglePin = { onTogglePinSession(session.id, !session.isPinned) }
-                        )
-                        if (index < pinnedSessions.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 1.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                thickness = 0.5.dp
-                            )
-                        }
-                    }
-                }
-
-                if (pinnedSessions.isNotEmpty() && grouped.values.any { it.isNotEmpty() }) {
-                    item(key = "divider_pinned_groups") {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            thickness = 0.5.dp
+                            onLongPress = { actionSession = session },
+                            modifier = if (motionEnabled) {
+                                Modifier.animateItemPlacement(MotionTokens.spatialDefault())
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 }
@@ -237,11 +325,19 @@ fun AppDrawerContent(
                     item(key = "header_${group.name}") {
                         Text(
                             text = group.title.uppercase(),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.78f),
                             fontSize = TypeScale.micro,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
+                            letterSpacing = 0.7.sp,
+                            modifier = Modifier
+                                .then(
+                                    if (motionEnabled) {
+                                        Modifier.animateItemPlacement(MotionTokens.spatialDefault())
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(start = 20.dp, top = 14.dp, bottom = 6.dp)
                         )
                     }
 
@@ -254,133 +350,107 @@ fun AppDrawerContent(
                                 formatSessionTime(session.updatedAt, zone)
                             },
                             onOpen = { onOpenSession(session.id) },
-                            onRename = { sessionToRename = session },
-                            onDelete = { sessionToDelete = session },
-                            onTogglePin = { onTogglePinSession(session.id, !session.isPinned) }
+                            onLongPress = { actionSession = session },
+                            modifier = if (motionEnabled) {
+                                Modifier.animateItemPlacement(MotionTokens.spatialDefault())
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 }
+
+                item(key = "drawer_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
             }
+        }
         }
 
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
             thickness = 0.5.dp
         )
 
-        Column(
+        // Нижняя панель под большой палец: Настройки (слева) и «+ Новый чат» (справа)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Surface(
-                onClick = onOpenIde,
-                shape = RunnerShapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = RunnerIcons.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Runner IDE",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = TypeScale.label,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onOpenSupport,
-                shape = RunnerShapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = RunnerIcons.Favorite,
-                        contentDescription = null,
-                        tint = SecondaryMint,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Поддержать проект",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = TypeScale.label,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onOpenSettings,
-                shape = RunnerShapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = RunnerIcons.Settings,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Настройки",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = TypeScale.label,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        val cleanFooter = remember(footerLabel) {
-            footerLabel.replace("models/", "")
-        }
-        Text(
-            text = buildString {
-                if (appVersion.isNotBlank()) append("v$appVersion")
-                if (appVersion.isNotBlank() && cleanFooter.isNotBlank()) append(" · ")
-                append(cleanFooter)
-            },
-            color = MaterialTheme.colorScheme.outline,
-            fontSize = TypeScale.caption,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f))
+                    .semantics(mergeDescendants = true) { role = Role.Button }
+                    .bounceClick(scaleDown = 0.90f) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSettings()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Settings,
+                    contentDescription = "Настройки",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clip(RunnerShapes.pill)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .semantics(mergeDescendants = true) { role = Role.Button }
+                    .bounceClick(scaleDown = 0.94f) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNewChat()
+                    }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Новый чат",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    actionSession?.let { session ->
+        SessionActionsSheet(
+            session = session,
+            timeLabel = remember(session.id, session.updatedAt) {
+                formatSessionTime(session.updatedAt, zone)
+            },
+            onTogglePin = {
+                actionSession = null
+                onTogglePinSession(session.id, !session.isPinned)
+            },
+            onRename = {
+                actionSession = null
+                sessionToRename = session
+            },
+            onDelete = {
+                actionSession = null
+                sessionToDelete = session
+            },
+            onDismiss = { actionSession = null }
         )
     }
 
@@ -424,39 +494,232 @@ fun AppDrawerContent(
     }
 }
 
-/**
- * Главное целевое действие: мягкая тональная заливка акцентным цветом темы,
- * чтобы сразу считывалась primary-кнопкой и не спорила с рамкой поиска.
- */
 @Composable
-private fun NewChatButton(onClick: () -> Unit) {
-    Row(
+private fun DrawerHeader(
+    searchExpanded: Boolean,
+    query: String,
+    onExpandSearch: () -> Unit,
+    onCollapseSearch: () -> Unit,
+    onQueryChange: (String) -> Unit
+) {
+    AnimatedContent(
+        targetState = searchExpanded,
+        transitionSpec = { MotionTokens.contentSwapTransition() },
+        label = "drawer_header_search",
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .clip(RunnerShapes.medium)
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = RunnerIcons.Add,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = "Новый чат",
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            fontSize = TypeScale.body,
-            fontWeight = FontWeight.SemiBold
-        )
+            .padding(start = 18.dp, end = 14.dp, top = 20.dp, bottom = 12.dp)
+    ) { searching ->
+        if (searching) {
+            val focusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { focusRequester.requestFocus() }
+            }
+            SlimSearchBar(
+                query = query,
+                onQueryChange = onQueryChange,
+                onClose = onCollapseSearch,
+                focusRequester = focusRequester
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Runner IDE",
+                    fontFamily = GoogleSansDisplay,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp
+                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
+                        .semantics(mergeDescendants = true) { role = Role.Button }
+                        .bounceClick(scaleDown = 0.90f, onClick = onExpandSearch),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Search,
+                        contentDescription = "Поиск по чатам",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
-/** Строка истории: скруглённый pill-фон у активного, действия — по долгому нажатию. */
+@Composable
+private fun DrawerShortcutRow(
+    icon: ImageVector,
+    label: String,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RunnerShapes.large)
+            .bounceClick(scaleDown = 0.97f, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = TypeScale.body,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!badge.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RunnerShapes.pill,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+            ) {
+                Text(
+                    text = badge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = TypeScale.micro,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Быстрая нижняя шторка переключения профиля инструкций агента прямо из бокового меню. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InstructionProfileQuickSheet(
+    profiles: List<InstructionProfile>,
+    activeProfileId: String,
+    onSelectProfile: (InstructionProfile) -> Unit,
+    onManageProfiles: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptic = LocalHapticFeedback.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RunnerShapes.sheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = "Профили инструкций",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.headline,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                profiles.forEach { profile ->
+                    val selected = profile.id == activeProfileId
+                    val subtitle = profile.instructions.trim().ifBlank { "Базовое поведение агента" }
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectProfile(profile)
+                        },
+                        shape = RunnerShapes.large,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = profile.title,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = TypeScale.body,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = subtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = TypeScale.caption,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (selected) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = RunnerIcons.Check,
+                                    contentDescription = "Активный профиль",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            FilledTonalButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onManageProfiles()
+                },
+                shape = RunnerShapes.pill,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                Text(
+                    text = "Настроить профили",
+                    fontSize = TypeScale.body,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+/** Плоская строка истории: активный чат выделяется тональной плашкой, действия — по долгому нажатию. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionRow(
@@ -465,71 +728,58 @@ private fun SessionRow(
     timeLabel: String,
     snippet: String? = null,
     onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    onTogglePin: () -> Unit
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     val isLiveSession = remember(session.title, session.contextJson) {
         session.title.startsWith("⚡ Live") || session.title.contains("Live") || session.contextJson.contains("\"ui_")
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.5.dp)
+            .padding(horizontal = 10.dp, vertical = 1.5.dp)
     ) {
-        val itemBg = if (isCurrent) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
-        }
-        val itemBorder = if (isCurrent) {
-            BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        } else {
-            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f))
-        }
+        val itemBg by animateColorAsState(
+            targetValue = if (isCurrent) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            } else {
+                Color.Transparent
+            },
+            animationSpec = MotionTokens.effectsFast(),
+            label = "session_row_bg"
+        )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RunnerShapes.medium)
+                .bounceOnPress(interactionSource, scaleDown = 0.975f)
+                .clip(RunnerShapes.large)
                 .background(itemBg)
-                .border(itemBorder, RunnerShapes.medium)
                 .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     onClick = onOpen,
-                    onLongClick = { menuExpanded = true }
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress()
+                    },
+                    onLongClickLabel = "Действия с чатом"
                 )
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier.size(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    session.isPinned -> Icon(
-                        imageVector = RunnerIcons.PushPin,
-                        contentDescription = "Закреплено",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    isLiveSession -> Icon(
-                        imageVector = RunnerIcons.TouchApp,
-                        contentDescription = "Live-сессия",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    else -> Icon(
-                        imageVector = RunnerIcons.ChatBubble,
-                        contentDescription = null,
-                        tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            if (session.isPinned || isLiveSession) {
+                Icon(
+                    imageVector = if (session.isPinned) RunnerIcons.PushPin else RunnerIcons.TouchApp,
+                    contentDescription = if (session.isPinned) "Закреплено" else "Live-сессия",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(9.dp))
             }
-
-            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 val cleanTitle = remember(session.title) {
@@ -545,9 +795,13 @@ private fun SessionRow(
                 ) {
                     Text(
                         text = cleanTitle,
-                        color = if (isCurrent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                        fontSize = TypeScale.label,
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                        },
+                        fontSize = TypeScale.body,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -555,21 +809,18 @@ private fun SessionRow(
                     if (isLiveSession) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
-                            shape = RunnerShapes.tiny,
+                            shape = RunnerShapes.pill,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                         ) {
                             Text(
                                 text = "Live",
                                 fontSize = TypeScale.micro,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
                     }
-                }
-                val cleanModel = remember(session.lastModel) {
-                    session.lastModel?.removePrefix("models/")?.removePrefix("accounts/fireworks/models/")?.trim().orEmpty()
                 }
                 if (!snippet.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
@@ -580,99 +831,162 @@ private fun SessionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                } else if (cleanModel.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = cleanModel,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline,
-                        fontSize = TypeScale.micro,
-                        fontFamily = RobotoMono,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Text(
                 text = timeLabel,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                color = if (isCurrent) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
+                },
                 fontSize = TypeScale.micro,
-                fontFamily = RobotoMono,
                 maxLines = 1
             )
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.width(4.dp))
+/** Нижняя шторка действий с чатом (открывается по долгому нажатию на строку истории). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionActionsSheet(
+    session: SessionEntity,
+    timeLabel: String,
+    onTogglePin: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptic = LocalHapticFeedback.current
+    val cleanTitle = remember(session.title) {
+        if (session.title.startsWith("⚡ Live: ")) {
+            session.title.removePrefix("⚡ Live: ").trim().ifBlank { "Live-сессия" }
+        } else {
+            session.title.ifBlank { "Без названия" }
+        }
+    }
 
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier.size(20.dp)
-            ) {
-                Icon(
-                    imageVector = RunnerIcons.MoreVert,
-                    contentDescription = "Действия с чатом",
-                    tint = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                    modifier = Modifier.size(14.dp)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RunnerShapes.sheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = cleanTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.title,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (session.isPinned) "Закреплён · $timeLabel" else timeLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = TypeScale.caption
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DrawerSheetActionRow(
+                    icon = RunnerIcons.PushPin,
+                    label = if (session.isPinned) "Открепить" else "Закрепить",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePin()
+                    }
+                )
+                DrawerSheetActionRow(
+                    icon = RunnerIcons.Edit,
+                    label = "Переименовать",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onRename()
+                    }
+                )
+                DrawerSheetActionRow(
+                    icon = RunnerIcons.Delete,
+                    label = "Удалить",
+                    isDestructive = true,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDelete()
+                    }
                 )
             }
         }
+    }
+}
 
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            modifier = Modifier.clip(RunnerShapes.large)
+@Composable
+private fun DrawerSheetActionRow(
+    icon: ImageVector,
+    label: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isDestructive) {
+        MaterialTheme.colorScheme.error.copy(alpha = 0.11f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+    }
+    val contentColor = if (isDestructive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val iconBg = if (isDestructive) {
+        MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RunnerShapes.large,
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (session.isPinned) "Открепить" else "Закрепить",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = TypeScale.body
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = RunnerIcons.PushPin,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onTogglePin()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Переименовать", color = MaterialTheme.colorScheme.onSurface, fontSize = TypeScale.body) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = RunnerIcons.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onRename()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Удалить", color = MaterialTheme.colorScheme.error, fontSize = TypeScale.body) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = RunnerIcons.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onDelete()
-                }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = TypeScale.body,
+                fontWeight = FontWeight.Medium
             )
         }
     }
@@ -722,33 +1036,34 @@ private fun RenameSessionDialog(
 }
 
 /**
- * Тонкая аккуратная плашка поиска чатов с мягким контуром и быстрой очисткой.
+ * Пилюльная строка поиска чатов с быстрым закрытием (появляется по нажатию на лупу в шапке).
  */
 @Composable
 private fun SlimSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp),
-        shape = RunnerShapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            .height(42.dp),
+        shape = RunnerShapes.pill,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(start = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = RunnerIcons.Search,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(16.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Box(
@@ -773,23 +1088,22 @@ private fun SlimSearchBar(
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
                 )
             }
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(22.dp)
-                ) {
-                    Icon(
-                        imageVector = RunnerIcons.Close,
-                        contentDescription = "Очистить поиск",
-                        tint = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = RunnerIcons.Close,
+                    contentDescription = "Закрыть поиск",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
 }
-
