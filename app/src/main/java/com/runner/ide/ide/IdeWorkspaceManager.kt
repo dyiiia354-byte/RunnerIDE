@@ -282,7 +282,7 @@ object IdeWorkspaceManager {
     fun createFile(parentDir: File, name: String): Result<File> {
         return runCatching {
             val clean = name.trim()
-            require(clean.isNotEmpty() && !clean.contains('/') && !clean.contains('\\')) {
+            require(clean.isNotEmpty() && clean != "." && clean != ".." && !clean.contains('/') && !clean.contains('\\')) {
                 "Некорректное имя файла"
             }
             val target = File(parentDir, clean)
@@ -296,7 +296,7 @@ object IdeWorkspaceManager {
     fun createDirectory(parentDir: File, name: String): Result<File> {
         return runCatching {
             val clean = name.trim()
-            require(clean.isNotEmpty() && !clean.contains('/') && !clean.contains('\\')) {
+            require(clean.isNotEmpty() && clean != "." && clean != ".." && !clean.contains('/') && !clean.contains('\\')) {
                 "Некорректное имя папки"
             }
             val target = File(parentDir, clean)
@@ -309,7 +309,7 @@ object IdeWorkspaceManager {
     fun renameNode(target: File, newName: String): Result<File> {
         return runCatching {
             val clean = newName.trim()
-            require(clean.isNotEmpty() && !clean.contains('/') && !clean.contains('\\')) {
+            require(clean.isNotEmpty() && clean != "." && clean != ".." && !clean.contains('/') && !clean.contains('\\')) {
                 "Некорректное имя"
             }
             val parent = target.parentFile ?: error("Нет родительской папки")

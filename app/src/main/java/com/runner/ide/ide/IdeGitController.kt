@@ -198,7 +198,7 @@ internal class IdeGitController(private val vm: IdeViewModel) {
             val tokenRes = GitHubAuthManager.pollForAccessToken(
                 session = session,
                 clientId = clientId,
-                shouldCancel = { githubAuthJob?.isActive != true }
+                shouldCancel = { coroutineContext[Job]?.isActive != true }
             )
             val token = tokenRes.getOrElse { err ->
                 _uiState.update {
@@ -339,7 +339,13 @@ internal class IdeGitController(private val vm: IdeViewModel) {
 
     fun createGitHubPullRequest(title: String, body: String, baseBranch: String) {
         val rootPath = _uiState.value.workspaceRoot.ifBlank { vm.resolveRootPath("") }
-        val headBranch = _uiState.value.gitStatus.branch.orEmpty()
+        val headBranch = _uiState.value.gitStatus.branch.orEmpty().trim()
+        if (headBranch.isEmpty() || headBranch.startsWith("HEAD")) {
+            _uiState.update {
+                it.copy(statusMessage = "Не удалось определить текущую ветку (переключитесь с detached HEAD)")
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isGitBusy = true, statusMessage = "Создаю Pull Request…") }
             val res = IdeGitManager.createPullRequest(

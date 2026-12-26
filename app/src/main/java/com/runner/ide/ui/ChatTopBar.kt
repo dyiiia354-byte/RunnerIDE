@@ -273,12 +273,14 @@ internal fun ChatTopBar(
             if (readOnlyMode) {
                 ReadOnlyBadge()
             }
-            ContextUsageRingButton(
-                contextChars = contextChars,
-                contextBudgetChars = contextBudgetChars,
-                compressionThresholdPercent = compressionThresholdPercent,
-                onClick = onOpenUsageSheet
-            )
+            if (shouldShowContextBadge(contextChars, contextBudgetChars)) {
+                ContextUsageRingButton(
+                    contextChars = contextChars,
+                    contextBudgetChars = contextBudgetChars,
+                    compressionThresholdPercent = compressionThresholdPercent,
+                    onClick = onOpenUsageSheet
+                )
+            }
             lastUndoable?.let { entry ->
                 val undoInteractionSource = remember { MutableInteractionSource() }
                 IconButton(
@@ -542,6 +544,47 @@ internal fun ModelChip(
  * без пометки это выглядит как поломка, а не как защита, которую включил сам
  * пользователь.
  */
+/** Минимальный процент заполнения контекста, начиная с которого бейдж появляется в шапке. */
+internal const val CONTEXT_BADGE_MIN_VISIBLE_PERCENT = 65
+
+/** Показываем индикатор заполнения контекста в шапке только когда бюджет реально начинает расходоваться. */
+internal fun shouldShowContextBadge(usedChars: Int, budgetChars: Int): Boolean {
+    if (usedChars <= 0 || budgetChars <= 0) return false
+    val percent = ((usedChars.toFloat() / budgetChars.toFloat()) * 100f).toInt()
+    return percent >= CONTEXT_BADGE_MIN_VISIBLE_PERCENT
+}
+
+/** Форматирует объём контекста в русской нотации с десятичной запятой и разрядами. */
+internal fun formatContextUsageSummary(usedChars: Int, budgetChars: Int): String {
+    val safeUsed = usedChars.coerceAtLeast(0)
+    val safeBudget = budgetChars.coerceAtLeast(1)
+    val usedKb = safeUsed / 1024f
+    val budgetKb = kotlin.math.round(safeBudget / 1024f).toInt().coerceAtLeast(1)
+    val approxTokens = if (safeUsed > 0) (safeUsed / 4).coerceAtLeast(1) else 0
+    val usedKbStr = String.format(java.util.Locale.US, "%.1f", usedKb).replace('.', ',')
+    val budgetStr = formatGroupedInt(budgetKb)
+    val tokensStr = formatGroupedInt(approxTokens)
+    return "$usedKbStr КБ из $budgetStr КБ · ~$tokensStr ток."
+}
+
+internal fun formatGroupedInt(value: Int, separator: Char = '\u00A0'): String {
+    val digits = value.coerceAtLeast(0).toString()
+    if (digits.length <= 3) return digits
+    val sb = StringBuilder(digits.length + digits.length / 3)
+    val firstGroupLen = digits.length % 3
+    var index = 0
+    if (firstGroupLen > 0) {
+        sb.append(digits, 0, firstGroupLen)
+        index = firstGroupLen
+    }
+    while (index < digits.length) {
+        if (sb.isNotEmpty()) sb.append(separator)
+        sb.append(digits, index, index + 3)
+        index += 3
+    }
+    return sb.toString()
+}
+
 /** Компактный кольцевой индикатор заполнения контекстного окна в шапке чата. */
 @Composable
 internal fun ContextUsageRingButton(

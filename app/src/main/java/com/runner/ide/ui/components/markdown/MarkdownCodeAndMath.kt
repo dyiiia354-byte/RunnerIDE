@@ -74,6 +74,23 @@ internal fun safeJsonStringForHtmlScript(value: String): String {
     return sb.toString()
 }
 
+internal const val CODE_COLLAPSE_LINE_THRESHOLD = 26
+
+/**
+ * Обрезает длинный листинг кода до [maxLines] строк для свёрнутого показа.
+ * Возвращает пару `(превью, числоСкрытыхСтрок)`.
+ */
+internal fun sliceCodeForCollapse(
+    code: String,
+    maxLines: Int = CODE_COLLAPSE_LINE_THRESHOLD
+): Pair<String, Int> {
+    if (maxLines <= 0 || code.isEmpty()) return code to 0
+    val lines = code.split('\n')
+    if (lines.size <= maxLines) return code to 0
+    val preview = lines.take(maxLines).joinToString("\n")
+    return preview to (lines.size - maxLines)
+}
+
 @Composable
 internal fun CodeBlockElement(
     element: MarkdownElement.CodeBlock,
@@ -177,6 +194,13 @@ internal fun CodeBlockElement(
                     }
                 }
             } else {
+                var expandedCode by remember(element.code) { mutableStateOf(false) }
+                val (collapsedPreview, hiddenLines) = remember(element.code) {
+                    sliceCodeForCollapse(element.code)
+                }
+                val shouldCollapse = !isStreaming && hiddenLines > 0 && !expandedCode
+                val displayedCode = if (shouldCollapse) collapsedPreview else element.code
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -185,9 +209,9 @@ internal fun CodeBlockElement(
                 ) {
                     val primaryColor = MaterialTheme.colorScheme.primary
                     val isDarkSurface = MaterialTheme.colorScheme.surfaceContainerHigh.luminance() < 0.5f
-                    val codeAnnotated = remember(element.code, element.language, isDarkSurface, isStreaming) {
+                    val codeAnnotated = remember(displayedCode, element.language, isDarkSurface, isStreaming) {
                         val highlighted = highlightCodeSyntax(
-                            code = element.code,
+                            code = displayedCode,
                             language = element.language,
                             isDarkTheme = isDarkSurface
                         )
@@ -208,6 +232,31 @@ internal fun CodeBlockElement(
                         color = MaterialTheme.colorScheme.onSurface,
                         inlineContent = if (isStreaming) cursorInlineContent(primaryColor, cursorWidth = 5.5.dp, cursorHeight = 13.dp, exitAlpha = exitAlpha) else emptyMap()
                     )
+                }
+
+                if (!isStreaming && hiddenLines > 0) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                expandedCode = !expandedCode
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (expandedCode) "Свернуть код" else "Развернуть (+$hiddenLines строк)",
+                            fontSize = TypeScale.caption,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

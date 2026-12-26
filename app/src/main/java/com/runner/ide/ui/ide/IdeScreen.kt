@@ -97,6 +97,11 @@ fun IdeScreen(
     LaunchedEffect(isAiRunning) {
         if (wasAiRunning && !isAiRunning) {
             ideViewModel.reloadCleanTabsFromDisk()
+            if (ideState.activeBottomPanel == IdeBottomPanel.GIT) {
+                ideViewModel.refreshGitStatus()
+            } else if (ideState.activeBottomPanel == IdeBottomPanel.ARTIFACTS) {
+                ideViewModel.refreshArtifacts()
+            }
         }
         wasAiRunning = isAiRunning
     }
@@ -111,10 +116,12 @@ fun IdeScreen(
     }
 
     // Умный BackHandler: сначала закрываем поиск/панель, потом возвращаемся в чат
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     BackHandler(enabled = !isSplitView) {
         when {
             ideState.showQuickOpen -> ideViewModel.dismissQuickOpen()
             ideState.showFindInFile -> ideViewModel.toggleFindInFile()
+            ideState.showExplorer && screenWidthDp < 700 -> ideViewModel.setExplorerVisible(false)
             ideState.activeBottomPanel != IdeBottomPanel.NONE ->
                 ideViewModel.selectBottomPanel(ideState.activeBottomPanel)
             else -> onOpenChat()
@@ -126,12 +133,24 @@ fun IdeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    event.isCtrlPressed &&
-                    event.key == Key.P
-                ) {
-                    ideViewModel.openQuickOpen()
-                    true
+                if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
+                    when (event.key) {
+                        Key.P -> {
+                            ideViewModel.openQuickOpen()
+                            true
+                        }
+                        Key.S -> {
+                            ideViewModel.saveActiveFile()
+                            true
+                        }
+                        Key.F -> {
+                            if (ideState.activeTab != null) {
+                                ideViewModel.toggleFindInFile()
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }

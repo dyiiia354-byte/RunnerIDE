@@ -13,7 +13,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import com.runner.ide.ui.theme.RobotoMono
 import com.runner.ide.ui.theme.TypeScale
 
+internal const val INLINE_CODE_TAG = "INLINE_CODE"
 private const val MAX_INLINE_DEPTH = 6
+private val HTML_BR_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 private const val ESCAPABLE_MD_PUNCT = "\\`*_{}[]()#+-.!~$|"
 
 private data class ParsedBracketLink(
@@ -185,7 +187,9 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
     text: String,
     primaryColor: Color,
     secondaryColor: Color,
-    depth: Int
+    depth: Int,
+    codeBackgroundColor: Color = Color.Unspecified,
+    codeTextColor: Color = Color.Unspecified
 ) {
     val len = text.length
     var i = 0
@@ -211,22 +215,43 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                 if (code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.any { it != ' ' }) {
                     code = code.substring(1, code.length - 1)
                 }
+                val resolvedBg = when {
+                    codeBackgroundColor == Color.Transparent -> Color.Unspecified
+                    codeBackgroundColor != Color.Unspecified -> codeBackgroundColor
+                    else -> primaryColor.copy(alpha = 0.13f)
+                }
+                val resolvedFg = if (codeTextColor != Color.Unspecified) codeTextColor else primaryColor
+                val spanStart = length
                 pushStyle(
                     SpanStyle(
                         fontFamily = RobotoMono,
-                        background = primaryColor.copy(alpha = 0.13f),
-                        color = primaryColor,
+                        fontWeight = FontWeight.Normal,
+                        fontStyle = FontStyle.Normal,
+                        background = resolvedBg,
+                        color = resolvedFg,
                         fontSize = TypeScale.label
                     )
                 )
                 append(code)
                 pop()
+                addStringAnnotation(INLINE_CODE_TAG, code, spanStart, length)
                 i = closeIdx + ticks
                 continue
             }
             append(text, i, i + ticks)
             i += ticks
             continue
+        }
+
+        // 2b. HTML-переносы <br>, <br/>, <BR /> вне бэктиков преобразуем в перенос строки
+        if (ch == '<') {
+            val brMatch = HTML_BR_REGEX.matchAt(text, i)
+            if (brMatch != null) {
+                append('\n')
+                i = brMatch.range.last + 1
+                while (i < len && text[i] == ' ') i++
+                continue
+            }
         }
 
         // 3. Встроенное изображение ![alt](url): без висящего «!» и без лишних сетевых загрузок.
@@ -425,7 +450,9 @@ fun renderInlineMarkdown(
     text: String,
     primaryColor: Color = Color(0xFF90CAF9),
     secondaryColor: Color = Color(0xFF80CBC4),
-    showCursor: Boolean = false
+    showCursor: Boolean = false,
+    codeBackgroundColor: Color = Color.Unspecified,
+    codeTextColor: Color = Color.Unspecified
 ): AnnotatedString {
     val sanitized = sanitizeMarkdown(text)
     return buildAnnotatedString {
@@ -433,7 +460,9 @@ fun renderInlineMarkdown(
             text = sanitized,
             primaryColor = primaryColor,
             secondaryColor = secondaryColor,
-            depth = 0
+            depth = 0,
+            codeBackgroundColor = codeBackgroundColor,
+            codeTextColor = codeTextColor
         )
         if (showCursor) {
             appendInlineContent(CURSOR_INLINE_ID, "▋")

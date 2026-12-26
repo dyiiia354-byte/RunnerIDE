@@ -46,10 +46,15 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         val currentRoot = _uiState.value.workspaceRoot
         if (resolvedRoot == currentRoot && _uiState.value.fileTree.isNotEmpty()) return
 
+        val rootChanged = currentRoot.isNotBlank() && resolvedRoot != currentRoot
         _uiState.update {
             it.copy(
                 workspaceRoot = resolvedRoot,
-                terminalCwd = it.terminalCwd.ifBlank { resolvedRoot }
+                terminalCwd = if (rootChanged || it.terminalCwd.isBlank()) resolvedRoot else it.terminalCwd,
+                expandedDirs = if (rootChanged) emptySet() else it.expandedDirs,
+                projectSearchResults = if (rootChanged) emptyList() else it.projectSearchResults,
+                gitDiffText = if (rootChanged) "" else it.gitDiffText,
+                gitDiffTitle = if (rootChanged) "" else it.gitDiffTitle
             )
         }
         refreshTree(resolvedRoot)
@@ -361,23 +366,32 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
             res.fold(
                 onSuccess = { renamed ->
                     _uiState.update { state ->
+                        val oldPrefix = "$targetPath/"
+                        val newPath = renamed.absolutePath
+                        fun remapPath(p: String): String = when {
+                            p == targetPath -> newPath
+                            p.startsWith(oldPrefix) -> "$newPath/${p.removePrefix(oldPrefix)}"
+                            else -> p
+                        }
                         val updatedTabs = state.openTabs.map { tab ->
-                            if (tab.path == targetPath) {
+                            val mapped = remapPath(tab.path)
+                            if (mapped != tab.path) {
+                                val mappedFile = File(mapped)
                                 tab.copy(
-                                    path = renamed.absolutePath,
-                                    name = renamed.name,
-                                    language = IdeWorkspaceManager.detectLanguage(renamed.name)
+                                    path = mapped,
+                                    name = mappedFile.name,
+                                    language = IdeWorkspaceManager.detectLanguage(mappedFile.name)
                                 )
                             } else tab
                         }
-                        val nextActive = if (state.activeTabPath == targetPath) {
-                            renamed.absolutePath
-                        } else {
-                            state.activeTabPath
-                        }
+                        val nextActive = state.activeTabPath?.let(::remapPath)
+                        val nextExpanded = state.expandedDirs.map(::remapPath).toSet()
+                        val nextCwd = if (state.terminalCwd.isNotBlank()) remapPath(state.terminalCwd) else state.terminalCwd
                         state.copy(
                             openTabs = updatedTabs,
                             activeTabPath = nextActive,
+                            expandedDirs = nextExpanded,
+                            terminalCwd = nextCwd,
                             statusMessage = "Переименовано в ${renamed.name}"
                         )
                     }
@@ -571,11 +585,17 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
                 filePath = item.path
             )
             IdeArtifactType.IMAGE -> {
-                val safeUri = "file://${item.path}"
+                val safeUri = android.net.Uri.fromFile(File(item.path)).toString()
+                val safeAlt = item.name
+                    .replace("&", "&amp;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                    .replace("'", "&#39;")
+                    .replace("\"", "&quot;")
                 val html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1.0'>" +
                     "<style>html,body{margin:0;height:100%;background:#0A0A0C;display:flex;align-items:center;justify-content:center;}" +
                     "img{max-width:96vw;max-height:96vh;object-fit:contain;border-radius:8px;}</style></head>" +
-                    "<body><img src='$safeUri' alt='${item.name}'/></body></html>"
+                    "<body><img src='$safeUri' alt='$safeAlt'/></body></html>"
                 WebPreviewSource(
                     title = item.name,
                     html = html,

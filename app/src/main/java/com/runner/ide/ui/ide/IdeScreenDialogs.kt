@@ -100,9 +100,9 @@ internal fun IdeLocalhostPreviewDialog(
                     keyboardActions = KeyboardActions(onGo = { submit() }),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (errorText != null) {
+                errorText?.let { err ->
                     Text(
-                        text = errorText!!,
+                        text = err,
                         fontSize = TypeScale.caption,
                         color = MaterialTheme.colorScheme.error
                     )

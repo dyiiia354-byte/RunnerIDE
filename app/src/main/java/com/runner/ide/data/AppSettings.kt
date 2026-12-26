@@ -199,8 +199,8 @@ data class AppSettings(
     val hapticOnConfirm: Boolean = true,
     /** Вибрация при ошибке. */
     val hapticOnError: Boolean = true,
-    /** Мягкий терминальный ambient на заднем фоне главного экрана (парящие символы). */
-    val terminalAmbientEnabled: Boolean = true,
+    /** Мягкий терминальный ambient на заднем фоне главного экрана (парящие символы). По умолчанию выключен. */
+    val terminalAmbientEnabled: Boolean = false,
     /** Отображать плавающие подсказки-сценарии над строкой ввода. */
     val showPromptSuggestions: Boolean = true,
     /** Показывать контекстные подсказки под последним ответом. */

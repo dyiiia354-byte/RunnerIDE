@@ -5,6 +5,8 @@ import com.runner.ide.data.GitHubAuthManager
 import com.runner.ide.data.GitHubPullRequestResult
 import com.runner.ide.tools.TermuxBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -127,7 +129,7 @@ object IdeGitManager {
         val result = ArrayList<IdeGitCommitEntry>()
         for (line in output.lines()) {
             if (line.isBlank()) continue
-            val parts = line.split('')
+            val parts = line.split('\u001F')
             if (parts.size < 5) continue
             result.add(
                 IdeGitCommitEntry(
@@ -277,8 +279,14 @@ object IdeGitManager {
         return parseGitStatusPorcelain(res.stdout)
     }
 
+    private fun resolveEffectiveRoot(repoRoot: String): String {
+        val dir = File(repoRoot)
+        return if (dir.exists()) findGitRoot(dir)?.absolutePath ?: repoRoot else repoRoot
+    }
+
     suspend fun fetchBranches(context: Context, repoRoot: String): Result<List<IdeGitBranch>> {
-        val res = executeGit(context, repoRoot, buildBranchesCommand(repoRoot))
+        val effective = resolveEffectiveRoot(repoRoot)
+        val res = executeGit(context, effective, buildBranchesCommand(effective))
         return if (res.success) {
             Result.success(parseGitBranches(res.stdout))
         } else {
@@ -292,7 +300,8 @@ object IdeGitManager {
         filePath: String? = null,
         staged: Boolean = false
     ): Result<String> {
-        val res = executeGit(context, repoRoot, buildDiffCommand(repoRoot, filePath, staged))
+        val effective = resolveEffectiveRoot(repoRoot)
+        val res = executeGit(context, effective, buildDiffCommand(effective, filePath, staged))
         return if (res.success) {
             Result.success(res.stdout)
         } else {
@@ -300,11 +309,15 @@ object IdeGitManager {
         }
     }
 
-    suspend fun stageFile(context: Context, repoRoot: String, filePath: String? = null): IdeGitCommandResult =
-        executeGit(context, repoRoot, buildStageCommand(repoRoot, filePath))
+    suspend fun stageFile(context: Context, repoRoot: String, filePath: String? = null): IdeGitCommandResult {
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildStageCommand(effective, filePath))
+    }
 
-    suspend fun unstageFile(context: Context, repoRoot: String, filePath: String): IdeGitCommandResult =
-        executeGit(context, repoRoot, buildUnstageCommand(repoRoot, filePath))
+    suspend fun unstageFile(context: Context, repoRoot: String, filePath: String): IdeGitCommandResult {
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildUnstageCommand(effective, filePath))
+    }
 
     suspend fun commit(context: Context, repoRoot: String, message: String): IdeGitCommandResult {
         if (message.isBlank()) {
@@ -314,7 +327,8 @@ object IdeGitManager {
                 errorMessage = "Введите сообщение коммита"
             )
         }
-        return executeGit(context, repoRoot, buildCommitCommand(repoRoot, message))
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildCommitCommand(effective, message))
     }
 
     suspend fun checkoutBranch(
@@ -330,7 +344,8 @@ object IdeGitManager {
                 errorMessage = "Укажите имя ветки"
             )
         }
-        return executeGit(context, repoRoot, buildCheckoutCommand(repoRoot, branchName, createNew))
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildCheckoutCommand(effective, branchName, createNew))
     }
 
     suspend fun cloneRepository(
@@ -347,7 +362,8 @@ object IdeGitManager {
     }
 
     suspend fun getOriginUrl(context: Context, repoRoot: String): String? {
-        val res = executeGit(context, repoRoot, buildOriginUrlCommand(repoRoot))
+        val effective = resolveEffectiveRoot(repoRoot)
+        val res = executeGit(context, effective, buildOriginUrlCommand(effective))
         return if (res.success) res.stdout.trim().takeIf { it.isNotBlank() } else null
     }
 
@@ -356,7 +372,8 @@ object IdeGitManager {
         val origin = if (!token.isNullOrBlank()) getOriginUrl(context, repoRoot) else null
         val authUrl = origin?.let { GitHubAuthManager.injectTokenIntoHttpsUrl(it, token) }
             ?.takeIf { it != origin }
-        return executeGit(context, repoRoot, buildPullCommand(repoRoot, authUrl))
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildPullCommand(effective, authUrl))
     }
 
     suspend fun push(context: Context, repoRoot: String, branch: String? = null): IdeGitCommandResult {
@@ -364,11 +381,13 @@ object IdeGitManager {
         val origin = if (!token.isNullOrBlank()) getOriginUrl(context, repoRoot) else null
         val authUrl = origin?.let { GitHubAuthManager.injectTokenIntoHttpsUrl(it, token) }
             ?.takeIf { it != origin }
-        return executeGit(context, repoRoot, buildPushCommand(repoRoot, branch, authUrl))
+        val effective = resolveEffectiveRoot(repoRoot)
+        return executeGit(context, effective, buildPushCommand(effective, branch, authUrl))
     }
 
     suspend fun fetchLog(context: Context, repoRoot: String, limit: Int = 20): Result<List<IdeGitCommitEntry>> {
-        val res = executeGit(context, repoRoot, buildLogCommand(repoRoot, limit))
+        val effective = resolveEffectiveRoot(repoRoot)
+        val res = executeGit(context, effective, buildLogCommand(effective, limit))
         return if (res.success) {
             Result.success(parseGitLog(res.stdout))
         } else {
@@ -451,20 +470,33 @@ object IdeGitManager {
         // Резервный запуск через локальный sh (если git установлен в системе)
         return withContext(Dispatchers.IO) {
             try {
-                val proc = ProcessBuilder("sh", "-c", command)
-                    .directory(File(repoRoot))
-                    .start()
-                val finished = proc.waitFor(20, TimeUnit.SECONDS)
+                val pb = ProcessBuilder("sh", "-c", command)
+                File(repoRoot).takeIf { it.isDirectory }?.let { pb.directory(it) }
+                val proc = pb.start()
+                val (stdout, stderr, finished) = coroutineScope {
+                    val outDeferred = async(Dispatchers.IO) {
+                        proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
+                    val errDeferred = async(Dispatchers.IO) {
+                        proc.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
+                    val done = proc.waitFor(20, TimeUnit.SECONDS)
+                    if (!done) {
+                        proc.destroyForcibly()
+                        outDeferred.cancel()
+                        errDeferred.cancel()
+                        Triple("", "", false)
+                    } else {
+                        Triple(outDeferred.await(), errDeferred.await(), true)
+                    }
+                }
                 if (!finished) {
-                    proc.destroyForcibly()
                     return@withContext IdeGitCommandResult(
                         success = false,
                         exitCode = 124,
                         errorMessage = "Таймаут выполнения git"
                     )
                 }
-                val stdout = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-                val stderr = proc.errorStream.bufferedReader(Charsets.UTF_8).readText()
                 val exit = proc.exitValue()
                 val errMsg = if (exit != 0) {
                     if (stderr.contains("not found", ignoreCase = true) || exit == 127) {

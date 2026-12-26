@@ -440,3 +440,22 @@ private fun exportTableToCsv(headers: List<String>, rows: List<List<String>>): S
     return sb.toString().trimEnd()
 }
 
+
+
+/** Экспортирует таблицу в читаемый текст (удобно вставлять в Telegram и заметки). */
+internal fun exportTableToPlainText(headers: List<String>, rows: List<List<String>>): String {
+    if (headers.isEmpty() && rows.isEmpty()) return ""
+    val cleanCell: (String) -> String = { raw ->
+        raw.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), " / ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+    val sb = StringBuilder()
+    if (headers.isNotEmpty()) {
+        sb.appendLine(headers.joinToString(" | ", transform = cleanCell))
+    }
+    rows.forEach { row ->
+        sb.appendLine(row.joinToString(" | ", transform = cleanCell))
+    }
+    return sb.toString().trimEnd()
+}

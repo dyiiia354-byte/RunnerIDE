@@ -230,7 +230,9 @@ fun IdeCodeEditor(
                             tab.content,
                             tab.cursorOffset
                         )
-                        setSelection((initLine - 1).coerceAtLeast(0), (initCol - 1).coerceAtLeast(0))
+                        val safeInitLine = (initLine - 1).coerceIn(0, (lineCount - 1).coerceAtLeast(0))
+                        val safeInitCol = (initCol - 1).coerceIn(0, text.getColumnCount(safeInitLine))
+                        setSelection(safeInitLine, safeInitCol)
                         syncState.lastPath = tab.path
                         syncState.lastLanguage = tab.language
                         syncState.lastText = tab.content
@@ -332,7 +334,7 @@ fun IdeCodeEditor(
                             if (searchShouldBeActive) {
                                 editor.searcher.search(
                                     findQuery,
-                                    EditorSearcher.SearchOptions(false, false)
+                                    EditorSearcher.SearchOptions(true, false)
                                 )
                             } else {
                                 editor.searcher.stopSearch()

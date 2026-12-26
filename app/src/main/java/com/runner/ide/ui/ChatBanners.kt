@@ -301,6 +301,110 @@ internal fun getErrorHint(text: String): String? {
     }
 }
 
+internal data class TransferredSummaryBannerData(
+    val title: String,
+    val markdownBody: String
+)
+
+/**
+ * Распознаёт системное сообщение о переносе контекста в новый чат,
+ * чтобы показать его сворачиваемой тональной карточкой с настоящим рендером Markdown.
+ */
+internal fun parseTransferredSummaryBanner(text: String): TransferredSummaryBannerData? {
+    val trimmed = text.trim()
+    val isKnownPrefix = trimmed.startsWith("Открыт новый чат со сводкой") ||
+        trimmed.startsWith("Started a new chat with summary", ignoreCase = true) ||
+        trimmed.startsWith("New chat with summary", ignoreCase = true)
+    if (!isKnownPrefix) return null
+    val splitIdx = trimmed.indexOf("\n\n")
+    if (splitIdx <= 0) return null
+    val headerLine = trimmed.substring(0, splitIdx).trim().removeSuffix(":")
+    val body = trimmed.substring(splitIdx + 2).trim()
+    if (body.isBlank()) return null
+    val sourceName = (
+        Regex("«([^»]+)»").find(headerLine)
+            ?: Regex("\"([^\"]+)\"").find(headerLine)
+            ?: Regex("“([^”]+)”").find(headerLine)
+        )?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    val title = if (sourceName.isNotEmpty()) {
+        "Контекст из «$sourceName»"
+    } else {
+        "Перенесённый контекст"
+    }
+    return TransferredSummaryBannerData(title = title, markdownBody = body)
+}
+
+@Composable
+private fun TransferredSummaryCard(data: TransferredSummaryBannerData) {
+    val haptic = LocalHapticFeedback.current
+    var expanded by remember(data.markdownBody) { mutableStateOf(true) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.spatialFast(),
+        label = "transferred_summary_chevron"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RunnerShapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                RunnerShapes.medium
+            )
+            .animateContentSize(animationSpec = MotionTokens.spatialFast())
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    expanded = !expanded
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = RunnerIcons.Article,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = data.title,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = TypeScale.label,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = RunnerIcons.KeyboardArrowDown,
+                contentDescription = if (expanded) "Свернуть" else "Развернуть",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
+            )
+        }
+        if (expanded) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                MarkdownView(
+                    text = data.markdownBody,
+                    isStreaming = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun NoticeBanner(
     text: String,
@@ -308,6 +412,13 @@ internal fun NoticeBanner(
     action: MessageAction?,
     onAction: (MessageAction) -> Unit
 ) {
+    if (!isError && action == null) {
+        val summaryData = remember(text) { parseTransferredSummaryBanner(text) }
+        if (summaryData != null) {
+            TransferredSummaryCard(data = summaryData)
+            return
+        }
+    }
     val accent = if (isError) MaterialTheme.colorScheme.error else StatusWarning
     val hint = if (isError) remember(text) { getErrorHint(text) } else null
 

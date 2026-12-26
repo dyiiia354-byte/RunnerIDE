@@ -987,3 +987,14 @@ private fun SlimSearchBar(
         }
     }
 }
+
+
+/** Возвращает компактный бейдж активного профиля для бокового меню (пусто для стандартного). */
+internal fun formatActiveProfileBadge(
+    profiles: List<com.runner.ide.data.InstructionProfile>,
+    activeProfileId: String
+): String? {
+    val active = profiles.firstOrNull { it.id == activeProfileId } ?: return null
+    if (active.id == com.runner.ide.data.AppSettings.DEFAULT_PROFILE_ID) return null
+    return active.title.trim().takeIf { it.isNotEmpty() }
+}

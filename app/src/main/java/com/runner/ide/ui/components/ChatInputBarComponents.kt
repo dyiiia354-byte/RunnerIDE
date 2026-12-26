@@ -539,3 +539,11 @@ internal fun SendMicStopButton(
         }
     }
 }
+
+
+/** Короткая подпись рабочей папки для нижнего дока композера. */
+internal fun formatComposerFolderLabel(workingDir: String): String {
+    if (workingDir.isBlank()) return "Память"
+    val display = com.runner.ide.util.StoragePathUtils.getFolderDisplayName(workingDir)
+    return if (display == "Вся память" || display == "All storage") "Память" else display
+}

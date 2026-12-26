@@ -171,6 +171,7 @@ class SettingsStore(context: Context) {
             prefs[P_HAPTIC_ON_CONFIRM] = settings.hapticOnConfirm
             prefs[P_HAPTIC_ON_ERROR] = settings.hapticOnError
             prefs[P_TERMINAL_AMBIENT] = settings.terminalAmbientEnabled
+            prefs[P_MIGRATED_TERMINAL_AMBIENT_V1] = true
             prefs[P_SHOW_PROMPT_SUGGESTIONS] = settings.showPromptSuggestions
             prefs[P_SHOW_FOLLOW_UP_SUGGESTIONS] = settings.showFollowUpSuggestions
             prefs[P_CUSTOM_SUGGESTIONS] = JSONArray(settings.customPromptSuggestions).toString()
@@ -387,7 +388,10 @@ class SettingsStore(context: Context) {
             hapticOnComplete = prefs[P_HAPTIC_ON_COMPLETE] ?: true,
             hapticOnConfirm = prefs[P_HAPTIC_ON_CONFIRM] ?: true,
             hapticOnError = prefs[P_HAPTIC_ON_ERROR] ?: true,
-            terminalAmbientEnabled = prefs[P_TERMINAL_AMBIENT] ?: true,
+            terminalAmbientEnabled = resolveTerminalAmbientMigration(
+                rawEnabled = prefs[P_TERMINAL_AMBIENT] ?: false,
+                alreadyMigrated = prefs[P_MIGRATED_TERMINAL_AMBIENT_V1] ?: false
+            ),
             showPromptSuggestions = prefs[P_SHOW_PROMPT_SUGGESTIONS] ?: true,
             showFollowUpSuggestions = prefs[P_SHOW_FOLLOW_UP_SUGGESTIONS] ?: false,
             customPromptSuggestions = parseCustomSuggestions(prefs[P_CUSTOM_SUGGESTIONS]),
@@ -417,6 +421,7 @@ class SettingsStore(context: Context) {
         const val KEY_TEMPERATURE = "temperature"
         const val KEY_MAX_STEPS = "max_steps"
         const val KEY_MIGRATED_MAX_STEPS_V2 = "migrated_max_steps_v2"
+        const val KEY_MIGRATED_TERMINAL_AMBIENT_V1 = "migrated_terminal_ambient_v1"
         const val KEY_PROXY = "reverse_proxy_url"
         const val KEY_TIMEOUT = "timeout_seconds"
         const val KEY_CONNECT_TIMEOUT = "connect_timeout_seconds"
@@ -485,6 +490,11 @@ class SettingsStore(context: Context) {
         private val P_TEMPERATURE = floatPreferencesKey(KEY_TEMPERATURE)
         private val P_MAX_STEPS = intPreferencesKey(KEY_MAX_STEPS)
         private val P_MIGRATED_MAX_STEPS_V2 = booleanPreferencesKey(KEY_MIGRATED_MAX_STEPS_V2)
+        private val P_MIGRATED_TERMINAL_AMBIENT_V1 = booleanPreferencesKey(KEY_MIGRATED_TERMINAL_AMBIENT_V1)
+
+        /** Одноразовая миграция старого дефолта terminalAmbientEnabled (true -> false). */
+        fun resolveTerminalAmbientMigration(rawEnabled: Boolean, alreadyMigrated: Boolean): Boolean =
+            if (!alreadyMigrated) false else rawEnabled
         private val P_PROXY = stringPreferencesKey(KEY_PROXY)
         private val P_TIMEOUT = intPreferencesKey(KEY_TIMEOUT)
         private val P_CONNECT_TIMEOUT = intPreferencesKey(KEY_CONNECT_TIMEOUT)

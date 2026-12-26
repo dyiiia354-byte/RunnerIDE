@@ -244,12 +244,16 @@ internal fun MarkdownText(
     val segments = remember(text) { splitInline(text) }
 
     if (!shouldUseChips(text, segments)) {
-        val annotated = remember(text, primaryColor, secondaryColor, isStreaming) {
+        val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+        val codeFg = MaterialTheme.colorScheme.onSurface
+        val annotated = remember(text, primaryColor, secondaryColor, codeBg, codeFg, isStreaming) {
             renderInlineMarkdown(
                 text = text,
                 primaryColor = primaryColor,
                 secondaryColor = secondaryColor,
-                showCursor = isStreaming
+                showCursor = isStreaming,
+                codeBackgroundColor = codeBg,
+                codeTextColor = codeFg
             )
         }
         LinkAwareText(

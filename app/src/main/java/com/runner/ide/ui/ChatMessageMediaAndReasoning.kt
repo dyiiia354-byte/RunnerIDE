@@ -202,51 +202,90 @@ import com.runner.ide.ui.theme.bounceClick
 import com.runner.ide.ui.theme.bounceOnPress
 import com.runner.ide.ui.theme.scrollToItemRespectingMotion
 import com.runner.ide.util.PluralUtils
+import com.runner.ide.ui.components.ImageLightboxDialog
 import com.runner.ide.ui.components.RunnerIcons
+import com.runner.ide.util.ImageUtils
 import com.runner.ide.ui.components.WorkspaceModeSwitcher
 import com.runner.ide.ui.components.WorkspaceTab
 
 
-@Composable
-internal fun MessageImageGrid(imagePaths: List<String>) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        items(imagePaths) { path ->
-            MessageImageItem(path = path)
-        }
+internal fun computeMediaPreviewSizeDp(
+    imageWidth: Int,
+    imageHeight: Int,
+    maxWidthDp: Float = 224f,
+    maxHeightDp: Float = 224f,
+    minSideDp: Float = 120f
+): Pair<Float, Float> {
+    if (imageWidth <= 0 || imageHeight <= 0) {
+        return 180f to 180f
+    }
+    val rawRatio = imageWidth.toFloat() / imageHeight.toFloat()
+    val ratio = rawRatio.coerceIn(0.62f, 1.65f)
+    return if (ratio >= 1f) {
+        val w = maxWidthDp
+        val h = (w / ratio).coerceIn(minSideDp, maxHeightDp)
+        w to h
+    } else {
+        val h = maxHeightDp
+        val w = (h * ratio).coerceIn(minSideDp, maxWidthDp)
+        w to h
     }
 }
 
 @Composable
-internal fun MessageImageItem(path: String) {
+internal fun MessageImageGrid(imagePaths: List<String>) {
+    var lightboxIndex by remember(imagePaths) { mutableStateOf<Int?>(null) }
+
+    if (imagePaths.size == 1) {
+        MessageImageItem(
+            path = imagePaths.first(),
+            singlePreview = true,
+            onClick = { lightboxIndex = 0 }
+        )
+    } else {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(imagePaths.size) { index ->
+                MessageImageItem(
+                    path = imagePaths[index],
+                    singlePreview = false,
+                    onClick = { lightboxIndex = index }
+                )
+            }
+        }
+    }
+
+    lightboxIndex?.let { index ->
+        ImageLightboxDialog(
+            imagePaths = imagePaths,
+            initialIndex = index,
+            onDismiss = { lightboxIndex = null }
+        )
+    }
+}
+
+@Composable
+internal fun MessageImageItem(
+    path: String,
+    singlePreview: Boolean = false,
+    onClick: () -> Unit = {}
+) {
+    val context = LocalContext.current
     val imageState = produceState<ChatImageLoadState>(
         initialValue = ChatImageLoadState.Loading,
         key1 = path
     ) {
         value = withContext(Dispatchers.IO) {
-            try {
-                val file = File(path)
-                if (!file.exists()) return@withContext ChatImageLoadState.Failed
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, options)
-                if (options.outWidth <= 0 || options.outHeight <= 0) {
-                    return@withContext ChatImageLoadState.Failed
-                }
-                var sampleSize = 1
-                while (options.outWidth / sampleSize > 400 || options.outHeight / sampleSize > 400) {
-                    sampleSize *= 2
-                }
-                options.inJustDecodeBounds = false
-                options.inSampleSize = sampleSize
-                val decoded = BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
-                if (decoded != null) {
-                    ChatImageLoadState.Ready(decoded)
-                } else {
-                    ChatImageLoadState.Failed
-                }
-            } catch (_: Exception) {
+            val decoded = ImageUtils.decodeOrientedBitmap(
+                context = context,
+                uriOrPath = path,
+                maxDimension = if (singlePreview) 720 else 400
+            )
+            if (decoded != null) {
+                ChatImageLoadState.Ready(decoded.asImageBitmap())
+            } else {
                 ChatImageLoadState.Failed
             }
         }
@@ -254,31 +293,37 @@ internal fun MessageImageItem(path: String) {
 
     when (val state = imageState.value) {
         is ChatImageLoadState.Ready -> {
+            val sizeModifier = if (singlePreview) {
+                val (wDp, hDp) = computeMediaPreviewSizeDp(state.bitmap.width, state.bitmap.height)
+                Modifier.size(width = wDp.dp, height = hDp.dp)
+            } else {
+                Modifier.size(116.dp)
+            }
             Image(
                 bitmap = state.bitmap,
                 contentDescription = "Прикрепленное фото",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(100.dp)
-                    .clip(RunnerShapes.small)
+                modifier = sizeModifier
+                    .clip(RunnerShapes.medium)
+                    .clickable(onClick = onClick)
             )
         }
         ChatImageLoadState.Loading -> {
             Box(
                 modifier = Modifier
-                    .size(100.dp)
-                    .clip(RunnerShapes.small)
+                    .size(if (singlePreview) 160.dp else 116.dp)
+                    .clip(RunnerShapes.medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             }
         }
         ChatImageLoadState.Failed -> {
             Box(
                 modifier = Modifier
-                    .size(100.dp)
-                    .clip(RunnerShapes.small)
+                    .size(if (singlePreview) 140.dp else 116.dp)
+                    .clip(RunnerShapes.medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center
             ) {
@@ -384,29 +429,38 @@ internal fun openAttachment(context: Context, attachment: ChatAttachment) {
     }
 }
 
-/** Плашка под ответом: сколько занял весь пайплайн, токены и скорость генерации. */
+/** Форматирует компактную телеметрию ответа без лишних символов и шума. */
+internal fun formatResponseStatsParts(message: ChatMessage): List<String> = buildList {
+    message.durationMs?.let { add(formatDuration(it)) }
+    // Провайдеры иногда отдают usage, который не сходится с реальным
+    // ответом: 17k completion-токенов на пару строк и 9000 т/с.
+    // Такие цифры не показываем, иначе статистика выглядит как бред.
+    val prompt = message.promptTokens?.takeIf { it in 1..2_000_000 }
+    val completion = message.completionTokens?.takeIf { tokens ->
+        tokens in 1..100_000 && tokens <= maxOf(512, message.content.length)
+    }
+    if (prompt != null && completion != null) {
+        add("${formatGroupedInt(prompt)}→${formatGroupedInt(completion)} ток.")
+    }
+    message.tokensPerSecond
+        ?.takeIf { it in 0.1..300.0 }
+        ?.let { add("%.0f т/с".format(java.util.Locale.US, it)) }
+}
+
+/** Спокойная строка телеметрии под ответом: время, токены и скорость генерации. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResponseStats(
     message: ChatMessage,
     modifier: Modifier = Modifier
 ) {
-    val parts = buildList {
-        message.durationMs?.let { add("⏱ ${formatDuration(it)}") }
-        // Провайдеры иногда отдают usage, который не сходится с реальным
-        // ответом: 17k completion-токенов на пару строк и 9000 т/с.
-        // Такие цифры не показываем, иначе статистика выглядит как бред.
-        val prompt = message.promptTokens?.takeIf { it in 1..2_000_000 }
-        val completion = message.completionTokens?.takeIf { tokens ->
-            tokens in 1..100_000 && tokens <= maxOf(512, message.content.length)
-        }
-        if (prompt != null && completion != null) {
-            add("$prompt→$completion ток")
-        }
-        message.tokensPerSecond
-            ?.takeIf { it in 0.1..300.0 }
-            ?.let { add("%.0f т/с".format(it)) }
-    }
+    val parts = remember(
+        message.durationMs,
+        message.promptTokens,
+        message.completionTokens,
+        message.tokensPerSecond,
+        message.content.length
+    ) { formatResponseStatsParts(message) }
 
     if (parts.isEmpty()) return
 

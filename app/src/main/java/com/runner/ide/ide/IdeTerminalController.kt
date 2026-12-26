@@ -9,7 +9,9 @@ import com.runner.ide.tools.TermuxBridge
 import com.runner.ide.tools.ToolDispatcher
 import com.runner.ide.ui.components.WebPreviewSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,11 +111,23 @@ internal class IdeTerminalController(private val vm: IdeViewModel) {
 
         // Локальная обработка `cd <dir>` для удобной навигации в терминале IDE
         if (cmd == "cd" || cmd.startsWith("cd ")) {
-            val arg = cmd.removePrefix("cd").trim()
-            val target = when {
-                arg.isEmpty() || arg == "~" -> _uiState.value.workspaceRoot.ifBlank { vm.resolveRootPath(settings.defaultWorkingDir) }
-                arg.startsWith("/") -> File(arg).canonicalPath
-                else -> File(cwd, arg).canonicalPath
+            val rawArg = cmd.removePrefix("cd").trim()
+            val arg = if (rawArg.length >= 2 &&
+                ((rawArg.startsWith("\"") && rawArg.endsWith("\"")) ||
+                    (rawArg.startsWith("'") && rawArg.endsWith("'")))
+            ) {
+                rawArg.substring(1, rawArg.length - 1)
+            } else {
+                rawArg
+            }
+            val target = try {
+                when {
+                    arg.isEmpty() || arg == "~" -> _uiState.value.workspaceRoot.ifBlank { vm.resolveRootPath(settings.defaultWorkingDir) }
+                    arg.startsWith("/") -> File(arg).canonicalPath
+                    else -> File(cwd, arg).canonicalPath
+                }
+            } catch (_: Exception) {
+                ""
             }
             val dir = File(target)
             val entry = if (dir.exists() && dir.isDirectory) {
@@ -145,7 +159,6 @@ internal class IdeTerminalController(private val vm: IdeViewModel) {
 
         // Останавливаем предыдущую запущенную команду перед стартом новой
         stopTerminalCommand()
-        vm.cancelGitHubDeviceLogin()
         commandJob?.cancel()
         stopRequested.set(false)
 
@@ -283,36 +296,59 @@ internal class IdeTerminalController(private val vm: IdeViewModel) {
 
                 process = builder.start()
                 activeProcess = process
-
-                var lastEmitAt = 0L
-                val chunk = CharArray(1024)
-                process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                    while (true) {
-                        val read = reader.read(chunk)
-                        if (read <= 0) break
-                        val remaining = MAX_STREAM_CAPTURE_CHARS - captured.length
-                        if (remaining > 0) {
-                            captured.append(chunk, 0, minOf(read, remaining))
-                            if (read > remaining) truncated = true
-                        } else {
-                            truncated = true
-                        }
-
-                        val now = System.currentTimeMillis()
-                        val hasNewline = chunk.take(read).any { it == '\n' }
-                        if (hasNewline || now - lastEmitAt >= STREAM_FLUSH_INTERVAL_MS) {
-                            lastEmitAt = now
-                            updateTerminalEntry(
-                                entryId = entryId,
-                                output = captured.toString(),
-                                isError = false,
-                                isStreaming = true
-                            )
+                val timedOut = AtomicBoolean(false)
+                val startedProcess = process
+                val timeoutWatchdog = launch {
+                    delay(LOCAL_SHELL_TIMEOUT_SECONDS * 1000L)
+                    if (startedProcess.isAlive) {
+                        timedOut.set(true)
+                        startedProcess.destroy()
+                        delay(1500L)
+                        if (startedProcess.isAlive) {
+                            startedProcess.destroyForcibly()
                         }
                     }
                 }
 
-                val finished = process.waitFor(LOCAL_SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                try {
+                    var lastEmitAt = 0L
+                    val chunk = CharArray(1024)
+                    startedProcess.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        while (true) {
+                            val read = reader.read(chunk)
+                            if (read <= 0) break
+                            val remaining = MAX_STREAM_CAPTURE_CHARS - captured.length
+                            if (remaining > 0) {
+                                captured.append(chunk, 0, minOf(read, remaining))
+                                if (read > remaining) truncated = true
+                            } else {
+                                truncated = true
+                            }
+
+                            val now = System.currentTimeMillis()
+                            var hasNewline = false
+                            for (i in 0 until read) {
+                                if (chunk[i] == '\n') {
+                                    hasNewline = true
+                                    break
+                                }
+                            }
+                            if (hasNewline || now - lastEmitAt >= STREAM_FLUSH_INTERVAL_MS) {
+                                lastEmitAt = now
+                                updateTerminalEntry(
+                                    entryId = entryId,
+                                    output = captured.toString(),
+                                    isError = false,
+                                    isStreaming = true
+                                )
+                            }
+                        }
+                    }
+                } finally {
+                    timeoutWatchdog.cancel()
+                }
+
+                val finished = !timedOut.get() && startedProcess.waitFor(5, TimeUnit.SECONDS)
                 if (!finished) {
                     process.destroy()
                     if (!process.waitFor(2, TimeUnit.SECONDS)) {
@@ -356,6 +392,8 @@ internal class IdeTerminalController(private val vm: IdeViewModel) {
                     }
                 }
                 finalOutput to (exitCode != 0 && !stopped)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val stopped = stopRequested.get()
                 if (stopped) {

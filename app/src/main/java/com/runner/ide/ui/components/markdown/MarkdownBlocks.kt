@@ -208,12 +208,124 @@ internal fun HorizontalRuleElement() {
     )
 }
 
+internal enum class CalloutKind(val title: String) {
+    NOTE("Заметка"),
+    TIP("Совет"),
+    IMPORTANT("Важно"),
+    WARNING("Внимание"),
+    CAUTION("Осторожно")
+}
+
+internal data class ParsedCallout(
+    val kind: CalloutKind,
+    val body: String
+)
+
+private val CALLOUT_HEADER_REGEX = Regex(
+    """^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$""",
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * Распознаёт GitHub/Obsidian-коллаут в цитате (`> [!NOTE]`, `[!TIP]`, `[!WARNING]` и т.д.).
+ * Возвращает `null` для обычной цитаты.
+ */
+internal fun parseBlockquoteCallout(text: String): ParsedCallout? {
+    val lines = text.lines()
+    if (lines.isEmpty()) return null
+    val match = CALLOUT_HEADER_REGEX.matchEntire(lines.first()) ?: return null
+    val kind = when (match.groupValues[1].uppercase(java.util.Locale.ROOT)) {
+        "NOTE" -> CalloutKind.NOTE
+        "TIP" -> CalloutKind.TIP
+        "IMPORTANT" -> CalloutKind.IMPORTANT
+        "WARNING" -> CalloutKind.WARNING
+        "CAUTION" -> CalloutKind.CAUTION
+        else -> return null
+    }
+    val body = lines.drop(1).joinToString("\n").trim()
+    return ParsedCallout(kind = kind, body = body)
+}
+
 @Composable
 internal fun BlockquoteElement(
     element: MarkdownElement.Blockquote,
     isStreaming: Boolean = false,
     exitAlpha: () -> Float = { 1f }
 ) {
+    val callout = remember(element.text) { parseBlockquoteCallout(element.text) }
+    if (callout != null) {
+        val accent = when (callout.kind) {
+            CalloutKind.NOTE -> MaterialTheme.colorScheme.primary
+            CalloutKind.TIP -> com.runner.ide.ui.theme.StatusSuccess
+            CalloutKind.IMPORTANT -> MaterialTheme.colorScheme.tertiary
+            CalloutKind.WARNING -> com.runner.ide.ui.theme.StatusWarning
+            CalloutKind.CAUTION -> MaterialTheme.colorScheme.error
+        }
+        val icon = when (callout.kind) {
+            CalloutKind.NOTE -> RunnerIcons.Info
+            CalloutKind.TIP -> RunnerIcons.Lightbulb
+            CalloutKind.IMPORTANT -> RunnerIcons.Info
+            CalloutKind.WARNING -> RunnerIcons.Warning
+            CalloutKind.CAUTION -> RunnerIcons.Error
+        }
+        val secondaryColor = MaterialTheme.colorScheme.secondary
+        val annotated = remember(callout.body, accent, secondaryColor, isStreaming) {
+            renderInlineMarkdown(
+                callout.body,
+                primaryColor = accent,
+                secondaryColor = secondaryColor,
+                showCursor = isStreaming
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .height(IntrinsicSize.Min)
+                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .background(accent.copy(alpha = 0.09f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(accent.copy(alpha = 0.85f))
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = callout.kind.title,
+                        color = accent,
+                        fontSize = TypeScale.caption,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (callout.body.isNotEmpty()) {
+                    LinkAwareText(
+                        text = annotated,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        inlineContent = if (isStreaming) cursorInlineContent(accent, exitAlpha = exitAlpha) else emptyMap()
+                    )
+                }
+            }
+        }
+        return
+    }
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val annotated = remember(element.text, primaryColor, secondaryColor, isStreaming) {

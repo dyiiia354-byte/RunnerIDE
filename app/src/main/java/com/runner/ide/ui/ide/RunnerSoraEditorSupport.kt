@@ -170,12 +170,13 @@ private class RunnerSoraAnalyzeManager(
         val content = text.toString()
         val lines = content.split('\n')
         val braceStack = ArrayDeque<Pair<Int, Int>>()
+        var inBlockComment = false
 
         val lineRegex = regexForFamily(family)
 
         for (lineIdx in lines.indices) {
             if (delegate.isCancelled) return styles
-            val line = lines[lineIdx]
+            val line = lines[lineIdx].trimEnd('\r')
 
             if (family == SyntaxFamily.PLAIN || line.isEmpty() || lineRegex == null) {
                 spans.addIfNeeded(lineIdx, 0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL))
@@ -204,25 +205,50 @@ private class RunnerSoraAnalyzeManager(
                 var inSingle = false
                 var inDouble = false
                 var escaped = false
-                for (col in line.indices) {
+                var col = 0
+                while (col < line.length) {
                     val ch = line[col]
-                    if (escaped) {
-                        escaped = false
+                    if (inBlockComment) {
+                        if (ch == '*' && col + 1 < line.length && line[col + 1] == '/') {
+                            inBlockComment = false
+                            col += 2
+                            continue
+                        }
+                        col++
                         continue
                     }
-                    if (ch == '\\') {
+                    if (escaped) {
+                        escaped = false
+                        col++
+                        continue
+                    }
+                    if (ch == '\\' && (inSingle || inDouble)) {
                         escaped = true
+                        col++
                         continue
                     }
                     if (ch == '\'' && !inDouble) {
                         inSingle = !inSingle
+                        col++
                         continue
                     }
                     if (ch == '"' && !inSingle) {
                         inDouble = !inDouble
+                        col++
                         continue
                     }
-                    if (inSingle || inDouble) continue
+                    if (inSingle || inDouble) {
+                        col++
+                        continue
+                    }
+                    // Пропускаем однострочные и блочные комментарии
+                    if (ch == '/' && col + 1 < line.length && line[col + 1] == '/') break
+                    if (ch == '/' && col + 1 < line.length && line[col + 1] == '*') {
+                        inBlockComment = true
+                        col += 2
+                        continue
+                    }
+                    if (ch == '#' && (family == SyntaxFamily.HASH_SCRIPT || family == SyntaxFamily.CONFIG)) break
 
                     if (ch == '{') {
                         braceStack.addLast(lineIdx to col)
@@ -239,6 +265,7 @@ private class RunnerSoraAnalyzeManager(
                             )
                         }
                     }
+                    col++
                 }
             }
         }
@@ -274,7 +301,7 @@ private class RunnerSoraAnalyzeManager(
                             this.startLine = startLine
                             this.startColumn = 0
                             this.endLine = endLine
-                            this.endColumn = lines[endLine].length
+                            this.endColumn = lines[endLine].trimEnd('\r').length
                         }
                     )
                 }
@@ -292,7 +319,7 @@ private class RunnerSoraAnalyzeManager(
                         this.startLine = startLine
                         this.startColumn = 0
                         this.endLine = lastNonEmpty
-                        this.endColumn = lines[lastNonEmpty].length
+                        this.endColumn = lines[lastNonEmpty].trimEnd('\r').length
                     }
                 )
             }
