@@ -165,6 +165,7 @@ fun IdeScreen(
             activeTab = ideState.activeTab,
             showExplorer = ideState.showExplorer,
             dirtyCount = ideState.dirtyTabCount,
+            showLineNumbers = ideState.showLineNumbers,
             onToggleExplorer = { ideViewModel.toggleExplorer() },
             onOpenWorkspaceSheet = { showFolderSheet = true },
             onOpenQuickOpen = { ideViewModel.openQuickOpen() },
@@ -173,6 +174,7 @@ fun IdeScreen(
             onSave = { ideViewModel.saveActiveFile() },
             onUndo = { ideViewModel.undoActiveTab() },
             onToggleFind = { ideViewModel.toggleFindInFile() },
+            onToggleLineNumbers = { ideViewModel.toggleLineNumbers() },
             onOpenChat = onOpenChat,
             onOpenSettings = onOpenSettings,
             showModeSwitcher = showModeSwitcher
@@ -430,11 +432,7 @@ fun IdeScreen(
             onCommitGit = { ideViewModel.commitGitChanges() },
             onCheckoutGitBranch = { branch, createNew -> ideViewModel.checkoutGitBranch(branch, createNew) },
             onOpenGitFile = { relPath ->
-                val workspaceDir = java.io.File(ideState.workspaceRoot)
-                val gitRoot = com.runner.ide.ide.IdeGitManager.findGitRoot(workspaceDir) ?: workspaceDir
-                val candidate = java.io.File(gitRoot, relPath)
-                val target = if (candidate.exists()) candidate else java.io.File(workspaceDir, relPath)
-                ideViewModel.openFile(target.absolutePath, closeExplorerOnMobile = true)
+                ideViewModel.openGitRelativeFile(relPath, closeExplorerOnMobile = true)
             },
             gitCommits = ideState.gitCommits,
             githubProfile = ideState.githubProfile,

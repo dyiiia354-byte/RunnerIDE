@@ -149,6 +149,19 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
     // --- Делегирование вкладок (IdeTabsController) ---
 
     fun reloadCleanTabsFromDisk() = tabsController.reloadCleanTabsFromDisk()
+    fun openGitRelativeFile(relPath: String, closeExplorerOnMobile: Boolean = true) {
+        viewModelScope.launch {
+            val root = _uiState.value.workspaceRoot
+            val targetPath = withContext(Dispatchers.IO) {
+                val workspaceDir = java.io.File(root)
+                val gitRoot = IdeGitManager.findGitRoot(workspaceDir) ?: workspaceDir
+                val candidate = java.io.File(gitRoot, relPath)
+                if (candidate.exists()) candidate.absolutePath else java.io.File(workspaceDir, relPath).absolutePath
+            }
+            openFile(targetPath, closeExplorerOnMobile = closeExplorerOnMobile)
+        }
+    }
+
     fun openFile(path: String, targetLine: Int? = null, closeExplorerOnMobile: Boolean = false) =
         tabsController.openFile(path, targetLine, closeExplorerOnMobile)
     fun selectTab(path: String) = tabsController.selectTab(path)

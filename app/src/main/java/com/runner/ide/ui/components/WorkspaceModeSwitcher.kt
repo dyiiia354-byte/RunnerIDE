@@ -121,7 +121,8 @@ private fun WorkspaceTabChip(
             color = contentColor,
             fontSize = TypeScale.caption,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

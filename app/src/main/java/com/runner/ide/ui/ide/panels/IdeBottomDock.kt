@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -167,7 +168,7 @@ fun IdeBottomDock(
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 BottomPanelTab(
                     label = "Терминал",
@@ -227,10 +228,12 @@ fun IdeBottomDock(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
+            val screenHeightDp = LocalConfiguration.current.screenHeightDp
+            val adaptivePanelHeight = (screenHeightDp * 0.34f).dp.coerceIn(150.dp, 260.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .heightIn(min = 120.dp, max = adaptivePanelHeight)
             ) {
                 when (activePanel) {
                     IdeBottomPanel.TERMINAL -> IdeTerminalPanel(
@@ -329,7 +332,7 @@ internal fun BottomPanelTab(
         }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {

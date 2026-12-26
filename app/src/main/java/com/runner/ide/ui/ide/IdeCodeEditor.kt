@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
@@ -213,6 +216,7 @@ fun IdeCodeEditor(
                         typefaceLineNumber = Typeface.MONOSPACE
                         setTabWidth(4)
                         isHighlightBracketPair = true
+                        isScalable = false
                         isBlockLineEnabled = true
                         props.drawSideBlockLine = true
                         props.autoIndent = true
@@ -227,7 +231,7 @@ fun IdeCodeEditor(
                         syncState.isSyncingFromCompose = true
                         setText(tab.content)
                         val (initLine, initCol) = IdeWorkspaceManager.computeLineAndColumn(
-                            tab.content,
+                            text.toString(),
                             tab.cursorOffset
                         )
                         val safeInitLine = (initLine - 1).coerceIn(0, (lineCount - 1).coerceAtLeast(0))
@@ -295,7 +299,7 @@ fun IdeCodeEditor(
                         syncState.isSyncingFromCompose = true
                         editor.setText(tab.content)
                         val (line, col) = IdeWorkspaceManager.computeLineAndColumn(
-                            tab.content,
+                            editor.text.toString(),
                             tab.cursorOffset
                         )
                         val safeLine = (line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))
@@ -310,7 +314,7 @@ fun IdeCodeEditor(
                     } else if (syncState.lastCursorOffset != tab.cursorOffset) {
                         syncState.isSyncingFromCompose = true
                         val (line, col) = IdeWorkspaceManager.computeLineAndColumn(
-                            tab.content,
+                            editor.text.toString(),
                             tab.cursorOffset
                         )
                         val safeLine = (line - 1).coerceIn(0, (editor.lineCount - 1).coerceAtLeast(0))
@@ -347,8 +351,9 @@ fun IdeCodeEditor(
             )
         }
 
-        // Мобильная панель быстрых символов программирования
-        if (!tab.isReadOnly) {
+        // Мобильная панель быстрых символов программирования (показываем только при открытой клавиатуре)
+        val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        if (!tab.isReadOnly && isImeVisible) {
             HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
