@@ -6,6 +6,8 @@ import com.runner.ide.tools.TermuxBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,10 +32,12 @@ internal class IdeSearchController(private val vm: IdeViewModel) {
         }
         val rootPath = _uiState.value.workspaceRoot.ifBlank { vm.resolveRootPath("") }
         searchJob = viewModelScope.launch {
+            delay(250)
             _uiState.update { it.copy(isSearchingProject = true) }
             val results = withContext(Dispatchers.IO) {
                 IdeWorkspaceManager.searchInProject(File(rootPath), query)
             }
+            ensureActive()
             _uiState.update {
                 it.copy(
                     projectSearchResults = results,

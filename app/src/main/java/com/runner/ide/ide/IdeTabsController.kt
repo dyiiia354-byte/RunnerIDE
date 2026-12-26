@@ -133,6 +133,29 @@ internal class IdeTabsController(private val vm: IdeViewModel) {
         vm.recomputeFindMatches()
     }
 
+    fun requestCloseTab(path: String) {
+        val tab = _uiState.value.openTabs.firstOrNull { it.path == path } ?: return
+        if (tab.isDirty && !tab.isReadOnly) {
+            _uiState.update { it.copy(pendingCloseDirtyTabPath = path) }
+        } else {
+            closeTab(path)
+        }
+    }
+
+    fun dismissCloseDirtyTab() {
+        _uiState.update { it.copy(pendingCloseDirtyTabPath = null) }
+    }
+
+    fun confirmCloseDirtyTab(saveFirst: Boolean) {
+        val path = _uiState.value.pendingCloseDirtyTabPath ?: return
+        _uiState.update { it.copy(pendingCloseDirtyTabPath = null) }
+        if (saveFirst) {
+            saveTab(path) { closeTab(path) }
+        } else {
+            closeTab(path)
+        }
+    }
+
     fun closeTab(path: String) {
         _uiState.update { state ->
             val index = state.openTabs.indexOfFirst { it.path == path }
@@ -144,7 +167,11 @@ internal class IdeTabsController(private val vm: IdeViewModel) {
                 index < remaining.size -> remaining[index].path
                 else -> remaining.last().path
             }
-            state.copy(openTabs = remaining, activeTabPath = nextActive)
+            state.copy(
+                openTabs = remaining,
+                activeTabPath = nextActive,
+                pendingCloseDirtyTabPath = if (state.pendingCloseDirtyTabPath == path) null else state.pendingCloseDirtyTabPath
+            )
         }
         vm.recomputeFindMatches()
     }
@@ -296,6 +323,9 @@ internal class IdeTabsController(private val vm: IdeViewModel) {
                         )
                     }
                     vm.refreshTree()
+                    if (_uiState.value.activeBottomPanel == IdeBottomPanel.GIT) {
+                        vm.refreshGitStatus()
+                    }
                     onSaved?.invoke()
                 },
                 onFailure = { err ->

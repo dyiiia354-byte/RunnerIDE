@@ -211,7 +211,11 @@ class GitIgnoreMatcher private constructor(
                 }
             }
             sb.append("$")
-            return Regex(sb.toString())
+            return try {
+                Regex(sb.toString())
+            } catch (_: Exception) {
+                Regex("^" + Regex.escape(pattern) + "$")
+            }
         }
 
         private fun normalizeRelativePath(path: String): String =

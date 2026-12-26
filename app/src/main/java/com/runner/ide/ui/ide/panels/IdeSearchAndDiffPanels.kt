@@ -267,7 +267,6 @@ internal fun IdeDiffPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .verticalScroll(rememberScrollState())
                     ) {
                         Text(
                             text = highlightedDiff,

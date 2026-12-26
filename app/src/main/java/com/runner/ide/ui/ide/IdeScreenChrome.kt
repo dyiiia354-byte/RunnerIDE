@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ internal fun IdeTopToolbar(
     onRun: () -> Unit,
     onSave: () -> Unit,
     onUndo: () -> Unit,
+    onRedo: () -> Unit = {},
     onToggleFind: () -> Unit,
     onToggleLineNumbers: () -> Unit = {},
     onOpenChat: () -> Unit,
@@ -181,6 +183,21 @@ internal fun IdeTopToolbar(
                         contentDescription = "Отменить",
                         tint = if (activeTab.canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    enabled = activeTab.canRedo,
+                    onClick = onRedo,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = RunnerIcons.Undo,
+                        contentDescription = "Повторить",
+                        tint = if (activeTab.canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { scaleX = -1f }
                     )
                 }
 

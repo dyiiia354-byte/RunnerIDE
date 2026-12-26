@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -143,6 +145,10 @@ fun IdeScreen(
                             ideViewModel.saveActiveFile()
                             true
                         }
+                        Key.Y -> {
+                            ideViewModel.redoActiveTab()
+                            true
+                        }
                         Key.F -> {
                             if (ideState.activeTab != null) {
                                 ideViewModel.toggleFindInFile()
@@ -173,6 +179,7 @@ fun IdeScreen(
             onRun = { ideViewModel.runActiveFile(appSettings) },
             onSave = { ideViewModel.saveActiveFile() },
             onUndo = { ideViewModel.undoActiveTab() },
+            onRedo = { ideViewModel.redoActiveTab() },
             onToggleFind = { ideViewModel.toggleFindInFile() },
             onToggleLineNumbers = { ideViewModel.toggleLineNumbers() },
             onOpenChat = onOpenChat,
@@ -269,7 +276,7 @@ fun IdeScreen(
                             tabs = ideState.openTabs,
                             activePath = ideState.activeTabPath,
                             onSelectTab = { ideViewModel.selectTab(it) },
-                            onCloseTab = { ideViewModel.closeTab(it) }
+                            onCloseTab = { ideViewModel.requestCloseTab(it) }
                         )
                         HorizontalDivider(
                             thickness = 0.5.dp,
@@ -462,6 +469,35 @@ fun IdeScreen(
             onIncreaseFont = { ideViewModel.changeFontSize(1) },
             onToggleWrap = { ideViewModel.toggleWordWrap() }
         )
+    }
+
+    // Подтверждение закрытия вкладки с несохранёнными правками
+    ideState.pendingCloseDirtyTabPath?.let { dirtyPath ->
+        val dirtyTab = ideState.openTabs.firstOrNull { it.path == dirtyPath }
+        if (dirtyTab != null) {
+            AlertDialog(
+                onDismissRequest = { ideViewModel.dismissCloseDirtyTab() },
+                title = { Text("Несохранённые изменения") },
+                text = {
+                    Text("Сохранить изменения в «${dirtyTab.name}» перед закрытием вкладки?")
+                },
+                confirmButton = {
+                    TextButton(onClick = { ideViewModel.confirmCloseDirtyTab(saveFirst = true) }) {
+                        Text("Сохранить")
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { ideViewModel.dismissCloseDirtyTab() }) {
+                            Text("Отмена")
+                        }
+                        TextButton(onClick = { ideViewModel.confirmCloseDirtyTab(saveFirst = false) }) {
+                            Text("Не сохранять", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            )
+        }
     }
 
     // Предложение сохранить несохранённые вкладки перед запуском AI-правки

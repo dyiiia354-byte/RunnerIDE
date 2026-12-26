@@ -267,6 +267,7 @@ data class IdeUiState(
     val lastFailedTerminalCommand: IdeTerminalCommandRef? = null,
     val awaitingFixRerun: Boolean = false,
     val pendingAiSubmission: IdePendingAiSubmission? = null,
+    val pendingCloseDirtyTabPath: String? = null,
     val showQuickOpen: Boolean = false,
     val quickOpenQuery: String = "",
     val quickOpenResults: List<IdeQuickOpenItem> = emptyList(),

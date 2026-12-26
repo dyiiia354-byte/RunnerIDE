@@ -72,7 +72,11 @@ internal fun IdeTerminalPanel(
 
     LaunchedEffect(entries.size, lastOutputLen) {
         if (entries.isNotEmpty()) {
-            listState.scrollToItem(entries.lastIndex)
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearBottom = entries.size <= 1 || lastVisible < 0 || lastVisible >= entries.lastIndex - 1
+            if (nearBottom) {
+                listState.scrollToItem(entries.lastIndex)
+            }
         }
     }
 
@@ -97,19 +101,21 @@ internal fun IdeTerminalPanel(
             )
 
             quickCommands.forEach { cmd ->
+                val enabled = cmd == "clear" || !isRunning
                 Surface(
+                    enabled = enabled,
                     onClick = {
                         if (cmd == "clear") onClear() else onRunCommand(cmd)
                     },
                     shape = RunnerShapes.tiny,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (enabled) 1f else 0.45f),
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 ) {
                     Text(
                         text = cmd,
                         fontSize = 11.sp,
                         fontFamily = RobotoMono,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.45f),
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }

@@ -166,6 +166,12 @@ class IdeViewModel(application: Application) : AndroidViewModel(application) {
         tabsController.openFile(path, targetLine, closeExplorerOnMobile)
     fun selectTab(path: String) = tabsController.selectTab(path)
     fun closeTab(path: String) = tabsController.closeTab(path)
+
+    fun requestCloseTab(path: String) = tabsController.requestCloseTab(path)
+
+    fun dismissCloseDirtyTab() = tabsController.dismissCloseDirtyTab()
+
+    fun confirmCloseDirtyTab(saveFirst: Boolean) = tabsController.confirmCloseDirtyTab(saveFirst)
     fun updateActiveContent(newContent: String, cursorOffset: Int) =
         tabsController.updateActiveContent(newContent, cursorOffset)
     fun updateCursorPosition(cursorOffset: Int) = tabsController.updateCursorPosition(cursorOffset)
