@@ -174,6 +174,7 @@ internal fun SettingsRoot(
     val appSettings by viewModel.settings.collectAsState()
     val hasStorage by viewModel.hasStoragePermission.collectAsState()
     val hasAudio by viewModel.hasAudioPermission.collectAsState()
+    var showChangelog by remember { mutableStateOf(false) }
     val allPermissionsGranted = hasStorage && hasAudio
     val securitySummary = when {
         appSettings.secureScreenMode && appSettings.hideNotificationPreviews ->
@@ -750,6 +751,13 @@ internal fun SettingsRoot(
 
         SettingsGroup("О приложении") {
             SettingsRow(
+                label = "Что нового",
+                value = "История обновлений Runner IDE",
+                onClick = { showChangelog = true },
+                icon = RunnerIcons.Article
+            )
+            SettingsDivider()
+            SettingsRow(
                 label = "О проекте, атрибуция и сброс",
                 value = "Runner IDE",
                 onClick = { onNavigate(SettingsRoute.About) },
@@ -759,5 +767,8 @@ internal fun SettingsRoot(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+    }
+    if (showChangelog) {
+        ChangelogBottomSheet(onDismiss = { showChangelog = false })
     }
 }

@@ -495,6 +495,19 @@ fun ChatScreen(
         }
     }
 
+    var wasRunningForChime by remember { mutableStateOf(false) }
+    LaunchedEffect(isRunning) {
+        if (wasRunningForChime && !isRunning && appSettings.completionSoundEnabled) {
+            runCatching {
+                val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 35)
+                tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 90)
+                kotlinx.coroutines.delay(140)
+                tg.release()
+            }
+        }
+        wasRunningForChime = isRunning
+    }
+
     // Плеер и синтез речи глушим при уходе с экрана:
     // иначе они продолжат звучать поверх других экранов
     DisposableEffect(Unit) {

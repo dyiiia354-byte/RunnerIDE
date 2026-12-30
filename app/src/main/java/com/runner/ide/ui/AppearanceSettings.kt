@@ -560,7 +560,7 @@ internal fun AppearanceSettings(viewModel: MainViewModel) {
                         fontSize = TypeScale.body
                     )
                     Text(
-                        text = "Контекстные чипы под последним ответом. По умолчанию выключены.",
+                        text = "Контекстные чипы продолжения под последним ответом ИИ.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = TypeScale.caption
                     )
@@ -569,6 +569,34 @@ internal fun AppearanceSettings(viewModel: MainViewModel) {
                     checked = appSettings.showFollowUpSuggestions,
                     onCheckedChange = {
                         viewModel.updateSettings(appSettings.copy(showFollowUpSuggestions = it))
+                    },
+                    colors = runnerSwitchColors()
+                )
+            }
+
+            SettingsDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Звук готовности ответа",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = TypeScale.body
+                    )
+                    Text(
+                        text = "Тихий сигнал, когда ИИ завершает генерацию или задачу агента.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = TypeScale.caption
+                    )
+                }
+                Switch(
+                    checked = appSettings.completionSoundEnabled,
+                    onCheckedChange = {
+                        viewModel.updateSettings(appSettings.copy(completionSoundEnabled = it))
                     },
                     colors = runnerSwitchColors()
                 )

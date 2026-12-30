@@ -193,6 +193,28 @@ fun SkillsScreen(viewModel: MainViewModel) {
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SkillsCatalogSection(
+            installedSkills = skills,
+            onInstallAndEnable = { preset ->
+                val res = viewModel.saveSkill(
+                    name = preset.idName,
+                    description = preset.description,
+                    body = preset.body,
+                    scope = SkillScope.GLOBAL
+                )
+                res.onSuccess {
+                    Toast.makeText(context, "Скилл «${preset.title}» включён", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Не удалось сохранить скилл", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onToggleInstalled = { skillId, enabled ->
+                viewModel.setSkillEnabled(skillId, enabled)
+            }
+        )
+
         Spacer(modifier = Modifier.height(14.dp))
     }
 

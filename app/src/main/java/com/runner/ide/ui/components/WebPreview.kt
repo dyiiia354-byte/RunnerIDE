@@ -308,6 +308,63 @@ fun WebPreviewDialog(
                         )
                     }
                     IconButton(
+                        onClick = {
+                            val wv = webView ?: return@IconButton
+                            val autoTestJs = """
+                                (function(){
+                                  try {
+                                    var bodyText = (document.body && document.body.innerText || '').trim();
+                                    var elCount = document.body ? document.body.querySelectorAll('*').length : 0;
+                                    var brokenImgs = 0;
+                                    document.querySelectorAll('img').forEach(function(img){
+                                      if (img.complete && img.naturalWidth === 0) brokenImgs++;
+                                    });
+                                    var clicked = 0;
+                                    var btns = Array.prototype.slice.call(document.querySelectorAll('button, [role="button"]'));
+                                    for (var i = 0; i < btns.length && clicked < 6; i++) {
+                                      var b = btns[i];
+                                      if (!b.disabled && b.offsetParent !== null) {
+                                        var txt = (b.innerText || '').toLowerCase();
+                                        if (txt.indexOf('delete') === -1 && txt.indexOf('удал') === -1 && txt.indexOf('reset') === -1) {
+                                          try { b.click(); clicked++; } catch (e) { console.error('AutoTest click error: ' + e.message); }
+                                        }
+                                      }
+                                    }
+                                    if (elCount === 0 && !bodyText) {
+                                      console.error('AutoTest: пустой DOM (страница не отрендерилась)');
+                                    }
+                                    if (brokenImgs > 0) {
+                                      console.warn('AutoTest: битых изображений: ' + brokenImgs);
+                                    }
+                                    return JSON.stringify({ elCount: elCount, clicked: clicked, brokenImgs: brokenImgs });
+                                  } catch (e) {
+                                    console.error('AutoTest exception: ' + e.message);
+                                    return 'error';
+                                  }
+                                })();
+                            """.trimIndent()
+                            wv.evaluateJavascript(autoTestJs) { raw ->
+                                mainHandler.post {
+                                    val clean = raw?.trim()?.trim('"') ?: ""
+                                    appendConsoleEntry(
+                                        level = WebPreviewConsoleLevel.WARN,
+                                        message = "Автотест выполнен: $clean",
+                                        src = "AutoTest"
+                                    )
+                                    consoleExpanded = true
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = RunnerIcons.BugReport,
+                            contentDescription = "Автотест страницы",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
                         onClick = { showUrlBar = !showUrlBar },
                         modifier = Modifier.size(34.dp)
                     ) {

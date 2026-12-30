@@ -174,6 +174,7 @@ class SettingsStore(context: Context) {
             prefs[P_MIGRATED_TERMINAL_AMBIENT_V1] = true
             prefs[P_SHOW_PROMPT_SUGGESTIONS] = settings.showPromptSuggestions
             prefs[P_SHOW_FOLLOW_UP_SUGGESTIONS] = settings.showFollowUpSuggestions
+            prefs[P_COMPLETION_SOUND_ENABLED] = settings.completionSoundEnabled
             prefs[P_CUSTOM_SUGGESTIONS] = JSONArray(settings.customPromptSuggestions).toString()
             prefs[P_REASONING_EFFORT] = settings.reasoningEffort
 
@@ -393,7 +394,8 @@ class SettingsStore(context: Context) {
                 alreadyMigrated = prefs[P_MIGRATED_TERMINAL_AMBIENT_V1] ?: false
             ),
             showPromptSuggestions = prefs[P_SHOW_PROMPT_SUGGESTIONS] ?: true,
-            showFollowUpSuggestions = prefs[P_SHOW_FOLLOW_UP_SUGGESTIONS] ?: false,
+            showFollowUpSuggestions = prefs[P_SHOW_FOLLOW_UP_SUGGESTIONS] ?: true,
+            completionSoundEnabled = prefs[P_COMPLETION_SOUND_ENABLED] ?: false,
             customPromptSuggestions = parseCustomSuggestions(prefs[P_CUSTOM_SUGGESTIONS]),
             reasoningEffort = prefs[P_REASONING_EFFORT].orEmpty()
         )
@@ -550,6 +552,7 @@ class SettingsStore(context: Context) {
         private val P_TERMINAL_AMBIENT = booleanPreferencesKey(KEY_TERMINAL_AMBIENT)
         private val P_SHOW_PROMPT_SUGGESTIONS = booleanPreferencesKey(KEY_SHOW_PROMPT_SUGGESTIONS)
         private val P_SHOW_FOLLOW_UP_SUGGESTIONS = booleanPreferencesKey(KEY_SHOW_FOLLOW_UP_SUGGESTIONS)
+        private val P_COMPLETION_SOUND_ENABLED = booleanPreferencesKey("completion_sound_enabled")
         private val P_CUSTOM_SUGGESTIONS = stringPreferencesKey(KEY_CUSTOM_SUGGESTIONS)
         private val P_REASONING_EFFORT = stringPreferencesKey(KEY_REASONING_EFFORT)
 

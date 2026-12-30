@@ -362,6 +362,27 @@ fun McpServersScreen(viewModel: MainViewModel) {
                 }
             }
         }
+
+        McpCatalogSection(
+            existingServers = servers,
+            onQuickAdd = { preset ->
+                viewModel.saveMcpServer(
+                    config = McpServerConfig(
+                        name = preset.name,
+                        url = preset.url,
+                        enabled = true
+                    )
+                )
+                viewModel.syncMcpTools { count, err ->
+                    val msg = if (err != null) {
+                        "${preset.name}: $err"
+                    } else {
+                        "${preset.name} подключён (инструментов: $count)"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     if (showEditor) {

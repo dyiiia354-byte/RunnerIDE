@@ -204,7 +204,8 @@ data class AppSettings(
     /** Отображать плавающие подсказки-сценарии над строкой ввода. */
     val showPromptSuggestions: Boolean = true,
     /** Показывать контекстные подсказки под последним ответом. */
-    val showFollowUpSuggestions: Boolean = false,
+    val showFollowUpSuggestions: Boolean = true,
+    val completionSoundEnabled: Boolean = false,
     /** Пользовательские подсказки-сценарии. */
     val customPromptSuggestions: List<String> = emptyList(),
     /**
